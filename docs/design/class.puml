@@ -1,4 +1,653 @@
 @startuml
-title class (replace with the real diagram)
-' Use the names from docs/glossary.md
+' PayLink - Domain Class Diagram (revision 2, Phase 1)
+' File: docs/design/class.puml   Owner: Member 1
+' Legend: [Spec] project requirement, [Team] confirmed team decision, [Rec] architectural recommendation
+' Layers: Domain classes have no FastAPI, SQLAlchemy or PostgreSQL imports and perform no I/O.
+'   Ports (interface) are declared in Domain or Application and implemented in Infrastructure.
+'   Use cases (Application layer) coordinate wallet, ledger, audit and UnitOfWork.
+' Payment life cycle is exactly spec section 2.5. Failed to Refunded is the only Payment refund transition.
+' Completed-payment refunds (FR-27) are a separate Refund entity. The Payment stays Completed.
+' Money: Decimal only. ROUND_HALF_UP to 2 places is an ARCHITECTURAL ASSUMPTION, not a project requirement.
+' Ledger entries are never zero. Double-entry ledger is an architectural decision, not a project requirement.
+' Hold is not a class: holds are ledger postings tagged with the payment reference.
+' Out of scope here: fraud chain, notifications, reconciliation, biller adapters internals (other members).
+' Enumerations carry no arrows: they are the attribute types of the classes that use them.
+
+title PayLink - Domain Class Diagram (revision 2, Phase 1)
+
+top to bottom direction
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam nodesep 40
+skinparam ranksep 50
+hide empty members
+
+' ================= Customers and agents [Team A] =================
+package "Customers and agents [Team A]" {
+  abstract class User {
+    +UUID id
+    +String name
+    +String phone
+    +UserStatus status
+    +DateTime blocked_until
+    +DateTime created_at
+    +is_blocked(now) : bool
+    +block(until) : void
+    +unblock() : void
+  }
+  class Customer {
+    +VerificationLevel verification_level
+    +upgrade_to_verified() : void
+    +daily_limit(rules) : Money
+  }
+  class Agent {
+    +String terminal_id
+  }
+  enum UserStatus {
+    ACTIVE
+    BLOCKED
+  }
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+}
+
+' ================= Staff identity (separate from User) [Rec] =================
+package "Staff identity [Rec]" {
+  class StaffAccount {
+    +UUID id
+    +String email
+    +String display_name
+    +StaffRole role
+    +bool active
+    +DateTime created_at
+    +deactivate() : void
+  }
+  enum StaffRole {
+    ADMIN
+    SUPPORT
+  }
+  enum Permission {
+    MANAGE_CATALOG
+    EDIT_CONFIGURATION
+    VIEW_PAYMENTS
+    BLOCK_ACCOUNTS
+    APPROVE_REFUNDS
+    VIEW_REPORTS
+  }
+  interface AuthorizationPolicy {
+    +is_allowed(role, permission) : bool
+  }
+}
+
+' ================= Wallet [Team A] =================
+package "Wallet [Team A]" {
+  class Wallet <<aggregate>> {
+    +UUID id
+    +UUID user_id
+    +UUID available_account_id
+    +UUID held_account_id
+    +hold_funds(amount, payment_ref, reader) : LedgerTransaction
+    +release_funds(amount, reference) : LedgerTransaction
+    +capture_held_funds(payment_ref, allocations) : LedgerTransaction
+    +top_up(amount, topup_ref, clearing_account_id) : LedgerTransaction
+    +credit_commission(amount, payment_ref, fee_income_account_id) : LedgerTransaction
+    +get_balance(reader) : WalletBalance
+  }
+  class WalletBalance <<value object>> {
+    +Money available
+    +Money held
+  }
+  class Allocation <<value object>> {
+    +UUID account_id
+    +Money amount
+  }
+}
+
+' ================= Double-entry ledger [Team B] =================
+package "Double-entry ledger [Team B]" {
+  class LedgerAccount {
+    +UUID id
+    +String code
+    +AccountType account_type
+    +EntryDirection normal_side
+    +UUID wallet_id
+    +UUID biller_id
+  }
+  enum AccountType {
+    WALLET_AVAILABLE
+    WALLET_HELD
+    BILLER_PAYABLE
+    FEE_INCOME
+    TOPUP_CLEARING
+  }
+  class LedgerTransaction <<aggregate>> {
+    +UUID id
+    +TransactionType type
+    +String reference
+    +String description
+    +UUID payment_id
+    +UUID refund_id
+    +DateTime created_at
+    +DateTime posted_at
+    +UUID reversal_of_id
+    +add_entry(account_id, direction, amount) : void
+    +total_debits() : Money
+    +total_credits() : Money
+    +is_balanced() : bool
+    +post() : void
+    +reverse(reason) : LedgerTransaction
+  }
+  enum TransactionType {
+    TOPUP
+    HOLD
+    CAPTURE
+    RELEASE
+    COMMISSION
+    REVERSAL
+  }
+  class LedgerEntry {
+    +UUID account_id
+    +EntryDirection direction
+    +Money amount
+  }
+  enum EntryDirection {
+    DEBIT
+    CREDIT
+  }
+  class Money <<value object>> {
+    +Decimal amount
+    +String currency
+    +add(other) : Money
+    +subtract(other) : Money
+    +multiply(factor) : Money
+    +quantize() : Money
+    +is_negative() : bool
+    +is_zero() : bool
+  }
+  exception InsufficientFunds
+  exception UnbalancedTransaction
+  exception InvalidLedgerEntry
+}
+note bottom of LedgerEntry
+  Immutable once posted. Amount must be greater than zero.
+  Corrections are new reversal transactions.
+end note
+note bottom of Money
+  All arithmetic uses Decimal. quantize() applies ROUND_HALF_UP
+  to 2 places (architectural assumption).
+end note
+
+' ================= Payment and State pattern [Spec 2.5] =================
+package "Payment and State pattern [Spec 2.5]" {
+  class Payment <<aggregate>> {
+    +UUID id
+    +String reference
+    +UUID initiator_id
+    +String idempotency_key
+    +String request_hash
+    +UUID payer_id
+    +UUID agent_id
+    +UUID service_id
+    +Map input_values
+    +Money bill_amount
+    +Money fee
+    +Money total
+    +UUID fee_rule_id
+    +int fee_rule_version
+    +UUID promotion_id
+    +PaymentState state
+    +DateTime created_at
+    +mark_funds_held() : void
+    +mark_sent() : void
+    +confirm() : void
+    +refuse() : void
+    +time_out() : void
+    +reject(reason) : void
+    +refund() : void
+  }
+  interface PaymentState {
+    +name() : String
+    +mark_funds_held(payment) : PaymentState
+    +mark_sent(payment) : PaymentState
+    +confirm(payment) : PaymentState
+    +refuse(payment) : PaymentState
+    +time_out(payment) : PaymentState
+    +reject(payment) : PaymentState
+    +refund(payment) : PaymentState
+  }
+  class InitiatedState
+  class FundsHeldState
+  class SentToBillerState
+  class UnknownState
+  class CompletedState
+  class FailedState
+  class RejectedState
+  class RefundedState
+  class StateTransition <<value object>> {
+    +String from_state
+    +String to_state
+    +String reason
+    +DateTime occurred_at
+  }
+  exception InvalidStateTransition
+  class RequestFingerprint <<value object>> {
+    +String sha256
+    +of(payer_id, service_id, bill_amount, input_values) : RequestFingerprint
+    +matches(other) : bool
+  }
+}
+note bottom of PaymentState
+  Only these transitions: Initiated to FundsHeld or Rejected.
+  FundsHeld to SentToBiller. SentToBiller to Completed or Failed or Unknown.
+  Unknown to Completed or Failed. Failed to Refunded.
+  Completed, Rejected, Refunded are final.
+end note
+note bottom of UnknownState
+  Never refunded automatically.
+  Leaves Unknown only to Completed or Failed.
+end note
+note right of Payment
+  A Completed payment stays Completed. FR-27 refunds use the Refund
+  entity and new reversal ledger transactions.
+  Idempotency: unique per initiator and key. Same key with a different
+  request_hash is a conflict, same hash returns the original result.
+end note
+
+' ================= Refund of a Completed payment [Spec FR-27, Could] =================
+package "Refund of a Completed payment [Spec FR-27, Could]" {
+  class Refund <<aggregate>> {
+    +UUID id
+    +UUID payment_id
+    +UUID requested_by
+    +Money amount
+    +String reason
+    +RefundStatus status
+    +DateTime requested_at
+    +UUID decided_by
+    +DateTime decided_at
+    +String decision_reason
+    +approve(staff_id, reason, at) : void
+    +reject(staff_id, reason, at) : void
+  }
+  enum RefundStatus {
+    REQUESTED
+    APPROVED
+    REJECTED
+  }
+}
+
+' ================= Biller catalog [Team D] =================
+package "Biller catalog [Team D]" {
+  class Biller <<aggregate>> {
+    +UUID id
+    +String code
+    +String name
+    +bool active
+    +add_service(service) : void
+    +disable() : void
+  }
+  class Service {
+    +UUID id
+    +String code
+    +String name
+    +ServiceCategory category
+    +Money min_amount
+    +Money max_amount
+    +bool active
+    +accepts(amount) : bool
+    +validate_inputs(values) : void
+  }
+  class ServiceInputField <<value object>> {
+    +String name
+    +String label
+    +String pattern
+    +bool required
+  }
+  enum ServiceCategory {
+    ELECTRICITY
+    WATER
+    MOBILE
+    INTERNET
+  }
+}
+
+' ================= Fees, Promotion, Commission [Team E F G] =================
+package "Fees, Promotion, Commission [Team E F G]" {
+  interface FeeStrategy {
+    +calculate(amount) : Money
+  }
+  class FixedFeeStrategy {
+    +Money fixed_amount
+  }
+  class PercentageFeeStrategy {
+    +Decimal rate
+    +Money minimum
+  }
+  class TieredFeeStrategy {
+    +List tiers
+  }
+  class FeeRule <<immutable version>> {
+    +UUID id
+    +UUID service_id
+    +int version
+    +FeeStrategy strategy
+    +DateTime effective_from
+    +UUID created_by
+    +DateTime created_at
+    +calculate(amount) : Money
+  }
+  class Promotion {
+    +UUID id
+    +UUID biller_id
+    +DateTime start_at
+    +DateTime end_at
+    +bool active
+    +UUID created_by
+    +is_active_at(now) : bool
+    +applies_to(biller_id, now) : bool
+  }
+  class FeeCalculator <<domain service>> {
+    +calculate(rule, amount, promotion, now) : FeeQuote
+  }
+  class FeeQuote <<value object>> {
+    +Money fee
+    +UUID fee_rule_id
+    +int fee_rule_version
+    +UUID promotion_id
+  }
+  class AgentCommission {
+    +UUID id
+    +UUID agent_id
+    +UUID payment_id
+    +Money amount
+    +Decimal rate
+    +CommissionStatus status
+    +UUID ledger_transaction_id
+    +UUID reversal_transaction_id
+    +DateTime created_at
+    +DateTime paid_at
+    +DateTime cancelled_at
+    +earn(agent_id, payment_id, service_fee, rate) : AgentCommission
+    +mark_paid(ledger_transaction_id, at) : void
+    +cancel(reversal_transaction_id, at) : void
+  }
+  enum CommissionStatus {
+    PENDING
+    PAID
+    CANCELLED
+  }
+  class BusinessRules <<value object>> {
+    +Money daily_limit_basic
+    +Money daily_limit_verified
+    +Money min_payment
+    +Money max_payment
+    +Decimal commission_rate
+    +int velocity_max_payments
+    +int velocity_window_seconds
+    +int velocity_block_minutes
+    +int biller_timeout_seconds
+    +List unknown_retry_delays_minutes
+    +int notification_max_retries
+  }
+}
+note bottom of AgentCommission
+  40 percent of the ACTUAL fee. earn() returns nothing when the fee is zero,
+  so no zero commission and no zero ledger entry exists.
+end note
+
+' ================= Audit logging (outside the financial domain) =================
+package "Audit logging" {
+  class ActorRef <<value object>> {
+    +ActorType actor_type
+    +UUID actor_id
+  }
+  enum ActorType {
+    CUSTOMER
+    AGENT
+    STAFF
+    SYSTEM
+  }
+  class AuditEntry <<value object>> {
+    +ActorRef actor
+    +DateTime occurred_at
+    +String reason
+    +AuditActionType action_type
+    +String action
+    +String resource_type
+    +UUID resource_id
+    +List ledger_transaction_ids
+  }
+  enum AuditActionType {
+    FINANCIAL_MOVEMENT
+    ADMINISTRATIVE
+  }
+  interface AuditLogger {
+    +record(entry) : void
+  }
+  class DatabaseAuditLogger <<infrastructure>>
+  exception AuditFailure
+}
+note bottom of AuditLogger
+  Application-facing port. Failures propagate as AuditFailure,
+  the UnitOfWork rolls back, so money and admin actions never
+  succeed without their audit record.
+end note
+
+' ================= Application ports and use cases [Rec] =================
+package "Application ports and use cases [Rec]" {
+  interface UnitOfWork {
+    +begin() : void
+    +commit() : void
+    +rollback() : void
+  }
+  interface Clock {
+    +now() : DateTime
+  }
+  interface ConfigProvider {
+    +load_rules() : BusinessRules
+  }
+  interface ConfigWriter {
+    +save_rules(rules) : void
+  }
+  interface BillerGateway {
+    +inquire(service, input_values) : BillInquiry
+    +pay(payment) : GatewayResult
+    +query_status(payment) : GatewayResult
+  }
+  class ElectroCoAdapter
+  class AquaCoAdapter
+  class TopUpNetAdapter
+
+  class TopUpWalletUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    +execute(command) : void
+  }
+  class HoldFundsUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    +execute(command) : void
+  }
+  class CaptureFundsUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    +execute(command) : void
+  }
+  class ReleaseFundsUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    +execute(command) : void
+  }
+  class RequestRefundUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    +execute(command) : Refund
+  }
+  class ApproveRefundUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    -AuthorizationPolicy policy
+    +execute(command) : void
+  }
+  class UpdateConfigurationUseCase <<use case>> {
+    -UnitOfWork uow
+    -AuditLogger audit
+    -AuthorizationPolicy policy
+    +execute(command) : void
+  }
+}
+note bottom of ApproveRefundUseCase
+  One UnitOfWork: check staff permission, approve Refund, post REVERSAL of
+  the CAPTURE, post RELEASE to available, cancel a PAID commission with its
+  own REVERSAL, write audit. Payment stays Completed.
+end note
+note bottom of HoldFundsUseCase
+  Wallet row locked first, balance read, then hold posted.
+  Wallet itself does no I/O. Each use case gets its ports
+  by constructor injection.
+end note
+
+' ================= Repository ports [Rec] =================
+package "Repository ports [Rec]" {
+  interface WalletRepository {
+    +get_for_update(user_id) : Wallet
+    +add(wallet) : void
+  }
+  interface LedgerRepository {
+    +append(transaction) : void
+    +find_by_reference(type, reference) : LedgerTransaction
+    +history(account_id) : List
+  }
+  interface LedgerBalanceReader {
+    +balance_of(account_id) : Money
+  }
+  interface PaymentRepository {
+    +get(id) : Payment
+    +find_by_reference(reference) : Payment
+    +find_by_idempotency_key(initiator_id, key) : Payment
+    +save(payment) : void
+  }
+  interface RefundRepository {
+    +get(id) : Refund
+    +find_open_for_payment(payment_id) : Refund
+    +save(refund) : void
+  }
+  interface UserRepository {
+    +get(id) : User
+    +add(user) : void
+    +save(user) : void
+  }
+  interface StaffAccountRepository {
+    +get(id) : StaffAccount
+    +save(staff) : void
+  }
+  interface BillerRepository {
+    +get(id) : Biller
+    +get_service(service_id) : Service
+    +list_active() : List
+    +save(biller) : void
+  }
+  interface FeeRuleRepository {
+    +get_effective(service_id, at) : FeeRule
+    +add_version(rule) : void
+  }
+  interface PromotionRepository {
+    +find_active(biller_id, at) : Promotion
+    +save(promotion) : void
+  }
+  interface AgentCommissionRepository {
+    +add(commission) : void
+    +find_by_payment(payment_id) : AgentCommission
+    +save(commission) : void
+  }
+}
+
+' ================= Inheritance and realization =================
+User <|-- Customer
+User <|-- Agent
+PaymentState <|.. InitiatedState
+PaymentState <|.. FundsHeldState
+PaymentState <|.. SentToBillerState
+PaymentState <|.. UnknownState
+PaymentState <|.. CompletedState
+PaymentState <|.. FailedState
+PaymentState <|.. RejectedState
+PaymentState <|.. RefundedState
+FeeStrategy <|.. FixedFeeStrategy
+FeeStrategy <|.. PercentageFeeStrategy
+FeeStrategy <|.. TieredFeeStrategy
+BillerGateway <|.. ElectroCoAdapter
+BillerGateway <|.. AquaCoAdapter
+BillerGateway <|.. TopUpNetAdapter
+AuditLogger <|.. DatabaseAuditLogger
+
+' ================= Associations and composition =================
+User "1" -- "1" Wallet : owns
+Wallet "1" --> "2" LedgerAccount : available and held
+Wallet ..> LedgerBalanceReader : reads balance
+Wallet ..> LedgerTransaction : builds draft
+Wallet ..> WalletBalance : returns
+Wallet ..> Allocation : capture targets
+Wallet ..> InsufficientFunds : raises
+LedgerTransaction "1" *-- "2..*" LedgerEntry : postings
+LedgerTransaction "0..1" --> "0..1" LedgerTransaction : reversal_of
+LedgerTransaction ..> UnbalancedTransaction : raises
+LedgerTransaction ..> InvalidLedgerEntry : raises
+LedgerEntry "*" --> "1" LedgerAccount
+LedgerEntry --> Money
+Payment "1" *-- "*" StateTransition : history
+Payment "1" o-- "1" PaymentState : current state
+Payment "*" --> "1" Customer : payer
+Payment "*" --> "0..1" Agent : on behalf of
+Payment "*" --> "1" Service : pays
+Payment "*" --> "1" FeeRule : applied version
+Payment "*" --> "0..1" Promotion : applied
+Payment --> RequestFingerprint
+Payment --> Money
+PaymentState ..> InvalidStateTransition : raises
+Refund "*" --> "1" Payment : refunds a Completed
+Refund "*" --> "1" Customer : requested by
+Refund "*" --> "0..1" StaffAccount : decided by
+Biller "1" *-- "*" Service : provides
+Service "1" *-- "*" ServiceInputField : requires
+Service "1" --> "*" FeeRule : versions
+FeeRule "1" o-- "1" FeeStrategy
+Promotion "*" --> "1" Biller : for one biller
+FeeCalculator ..> FeeRule : uses
+FeeCalculator ..> Promotion : zero fee when active
+FeeCalculator ..> FeeQuote : returns
+AgentCommission "*" --> "1" Agent : earned by
+AgentCommission "0..1" --> "1" Payment : for
+LedgerAccount "*" --> "0..1" Biller : payable to
+AuditEntry "1" --> "1" ActorRef : actor
+AuditLogger ..> AuditEntry
+AuditLogger ..> AuditFailure : raises
+AuthorizationPolicy ..> StaffAccount : authorizes
+ConfigProvider ..> BusinessRules
+ConfigWriter ..> BusinessRules
+BillerGateway ..> Service
+TopUpWalletUseCase ..> Wallet
+HoldFundsUseCase ..> Wallet
+CaptureFundsUseCase ..> Wallet
+ReleaseFundsUseCase ..> Wallet
+RequestRefundUseCase ..> Refund
+ApproveRefundUseCase ..> Refund
+UpdateConfigurationUseCase ..> BusinessRules
+
+' ================= Repository ports depend on domain types =================
+WalletRepository ..> Wallet
+LedgerRepository ..> LedgerTransaction
+PaymentRepository ..> Payment
+RefundRepository ..> Refund
+UserRepository ..> User
+StaffAccountRepository ..> StaffAccount
+BillerRepository ..> Biller
+FeeRuleRepository ..> FeeRule
+PromotionRepository ..> Promotion
+AgentCommissionRepository ..> AgentCommission
+
 @enduml
