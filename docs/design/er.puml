@@ -1,4 +1,302 @@
 @startuml
-title er (replace with the real diagram)
-' Use the names from docs/glossary.md
+' PayLink - ER Diagram (revision 2, Phase 1)
+' File: docs/design/er.puml   Target: PostgreSQL
+' Table count: the brief (section 3.4) requires at least 10 tables for the whole system. This file adds none for padding.
+' Every table below is needed by the class diagram. Other members' tables are merged later (see end of header).
+' Money columns: NUMERIC(19,2), never float. Timestamps: TIMESTAMPTZ. Rounding ROUND_HALF_UP to 2 places is an architectural assumption.
+'
+' OWNERSHIP (label in brackets in the diagram, proposed from the Work Breakdown story split):
+'   M1 = Member 1: app_user, staff_account, wallet, ledger_account, ledger_transaction, ledger_entry, fee_rule, promotion, agent_commission, audit_log, audit_log_ledger_link, app_setting
+'   M2 = Member 2 (payment module): payment, payment_state_history   (columns needed by the class diagram are defined here, Member 2 confirms)
+'   M3 = Member 3 (catalog and refund): biller, service, service_input_field, refund   (Member 3 confirms)
+'   NOT YET MERGED (Member 4 and others): notification and delivery tables, reconciliation and settlement tables, fraud or velocity data (velocity can be counted from payment.created_at)
+'
+' CLASS TO TABLE MAPPING:
+'   User, Customer, Agent -> app_user (single table, user_type discriminator)   StaffAccount -> staff_account
+'   Wallet -> wallet (no balance column, balances are SUM of ledger_entry per ledger_account)
+'   LedgerAccount, LedgerTransaction, LedgerEntry -> ledger_account, ledger_transaction, ledger_entry
+'   Payment -> payment   StateTransition -> payment_state_history   PaymentState -> payment.state column
+'   Refund -> refund   Biller, Service, ServiceInputField -> biller, service, service_input_field
+'   FeeRule (immutable version) -> fee_rule   FeeStrategy -> fee_rule.strategy_type and parameters
+'   Promotion -> promotion   AgentCommission -> agent_commission
+'   AuditEntry and ActorRef -> audit_log and audit_log_ledger_link   BusinessRules -> app_setting
+'   No table: Money, WalletBalance, Allocation, FeeQuote, FeeCalculator, RequestFingerprint, ports, use cases, adapters, enumerations
+'
+' COMPOSITE CONSTRAINTS AND INTEGRITY RULES:
+'   app_user CHECK verification_level is set only for CUSTOMER, terminal_id only for AGENT
+'   ledger_account UNIQUE (wallet_id, account_type) WHERE wallet_id IS NOT NULL
+'   ledger_account UNIQUE (biller_id, account_type) WHERE biller_id IS NOT NULL
+'   ledger_account CHECK owner by type: wallet account types need wallet_id, BILLER_PAYABLE needs biller_id, FEE_INCOME and TOPUP_CLEARING need neither
+'   ledger_transaction UNIQUE (type, reference). References: payment reference, top-up reference, refund:refund_id, reversal:reversed_transaction_id
+'   ledger_entry CHECK amount greater than 0 (no zero-value entries). No UPDATE or DELETE (trigger and revoked privileges)
+'   ledger_entry deferred constraint trigger: per transaction, sum of debits equals sum of credits
+'   service UNIQUE (biller_id, code). CHECK min_amount less than or equal to max_amount
+'   service_input_field UNIQUE (service_id, name)
+'   fee_rule UNIQUE (service_id, version) and UNIQUE (id, version). Rows are never updated, a change inserts version + 1
+'   payment UNIQUE (initiator_id, idempotency_key). Scope is the authenticated account. Same key and same request_hash returns the stored result, different request_hash is a conflict handled by the use case
+'   payment CHECK initiator_id equals payer_id or agent_id. CHECK total_amount = bill_amount + fee_amount
+'   payment FOREIGN KEY (fee_rule_id, fee_rule_version) REFERENCES fee_rule (id, version)
+'   payment_state_history CHECK (from_state, to_state) is one of the 9 transitions of spec section 2.5, or from_state is NULL with to_state Initiated
+'   refund UNIQUE (payment_id) WHERE status IN (REQUESTED, APPROVED). CHECK amount greater than 0. decided_by_staff_id and decided_at set when status is not REQUESTED
+'   agent_commission CHECK amount greater than 0. PENDING has no ledger ids, PAID has ledger_transaction_id, CANCELLED after PAID also has reversal_ledger_transaction_id
+'   promotion CHECK end_at greater than start_at. No overlap restriction
+'   audit_log CHECK actor shape: CUSTOMER or AGENT needs actor_user_id only, STAFF needs actor_staff_id only, SYSTEM needs neither. No UPDATE or DELETE
+'   audit_log_ledger_link: at least one row per ledger_transaction at commit (deferred constraint trigger). One audit record may cover several transactions
+'   Administrative tables (fee_rule, promotion, app_setting, biller, service) get an audit_log row in the same transaction by the use case, with a CI test and an optional deferred trigger
+'
+' BALANCES: never stored as authoritative columns. A cached snapshot table (Phase 2, optional) must be rebuildable from ledger_entry and is not part of this design.
+' CONCURRENCY: debits of a wallet run after SELECT FOR UPDATE on that wallet row, then the balance is summed, then the hold is posted.
+'
+' Notation: "*" before a column = NOT NULL, no "*" = nullable. Text in parentheses is the original column comment.
+
+title PayLink - ER Diagram (revision 2, Phase 1)
+
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam nodesep 50
+skinparam ranksep 60
+skinparam entity {
+  BackgroundColor White
+}
+
+entity "app_user (M1)" as app_user {
+  * id : uuid <<PK>>
+  --
+  * user_type : varchar (CUSTOMER or AGENT)
+  * name : varchar
+  * phone : varchar <<UK>>
+  * status : varchar (ACTIVE or BLOCKED)
+  blocked_until : timestamptz (null when not blocked for a period)
+  verification_level : varchar (BASIC or VERIFIED, CUSTOMER only)
+  terminal_id : varchar <<UK>> (AGENT only)
+  * created_at : timestamptz
+}
+
+entity "staff_account (M1)" as staff_account {
+  * id : uuid <<PK>>
+  --
+  * email : varchar <<UK>>
+  * display_name : varchar
+  * role : varchar (ADMIN or SUPPORT)
+  * active : boolean
+  * created_at : timestamptz
+}
+
+entity "wallet (M1)" as wallet {
+  * id : uuid <<PK>>
+  --
+  * user_id : uuid <<FK>> (UNIQUE, one wallet per user)
+  * created_at : timestamptz
+}
+
+entity "ledger_account (M1)" as ledger_account {
+  * id : uuid <<PK>>
+  --
+  * code : varchar <<UK>>
+  * account_type : varchar (WALLET_AVAILABLE, WALLET_HELD, BILLER_PAYABLE, FEE_INCOME, TOPUP_CLEARING)
+  * normal_side : varchar (DEBIT or CREDIT)
+  wallet_id : uuid <<FK>> (nullable)
+  biller_id : uuid <<FK>> (nullable)
+}
+
+entity "ledger_transaction (M1)" as ledger_transaction {
+  * id : uuid <<PK>>
+  --
+  * type : varchar (TOPUP, HOLD, CAPTURE, RELEASE, COMMISSION, REVERSAL)
+  * reference : varchar (see header for reference formats)
+  * description : varchar (why)
+  payment_id : uuid <<FK>> (nullable)
+  refund_id : uuid <<FK>> (nullable)
+  reversal_of_id : uuid <<FK>> (nullable, UNIQUE, one reversal per transaction)
+  * created_at : timestamptz
+  * posted_at : timestamptz (only posted rows are stored)
+}
+
+entity "ledger_entry (M1)" as ledger_entry {
+  * id : uuid <<PK>>
+  --
+  * transaction_id : uuid <<FK>>
+  * account_id : uuid <<FK>>
+  * direction : varchar (DEBIT or CREDIT)
+  * amount : numeric (NUMERIC(19,2), CHECK greater than 0)
+}
+
+entity "fee_rule (M1)" as fee_rule {
+  * id : uuid <<PK>>
+  --
+  * service_id : uuid <<FK>>
+  * version : int (UNIQUE with service_id)
+  * strategy_type : varchar (FIXED, PERCENTAGE, TIERED)
+  * parameters : jsonb (amount, rate, minimum, tiers)
+  * effective_from : timestamptz
+  created_by_staff_id : uuid <<FK>> (nullable for seeded rules)
+  * created_at : timestamptz
+}
+
+entity "promotion (M1)" as promotion {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * start_at : timestamptz
+  * end_at : timestamptz
+  * active : boolean
+  created_by_staff_id : uuid <<FK>> (nullable for seeded rows)
+  * created_at : timestamptz
+}
+
+entity "agent_commission (M1)" as agent_commission {
+  * id : uuid <<PK>>
+  --
+  * agent_id : uuid <<FK>>
+  * payment_id : uuid <<FK>> (UNIQUE, one commission per payment)
+  * amount : numeric (NUMERIC(19,2), CHECK greater than 0)
+  * rate : numeric (NUMERIC(5,4), snapshot of the 40 percent rate)
+  * status : varchar (PENDING, PAID, CANCELLED)
+  ledger_transaction_id : uuid <<FK>> (UNIQUE, nullable until PAID)
+  reversal_ledger_transaction_id : uuid <<FK>> (UNIQUE, nullable)
+  * created_at : timestamptz
+  paid_at : timestamptz
+  cancelled_at : timestamptz
+}
+
+entity "audit_log (M1)" as audit_log {
+  * id : bigint <<PK>> (identity, append-only)
+  --
+  * action_type : varchar (FINANCIAL_MOVEMENT or ADMINISTRATIVE)
+  * action : varchar (for example FEE_RULE_CREATED)
+  * actor_type : varchar (CUSTOMER, AGENT, STAFF, SYSTEM)
+  actor_user_id : uuid <<FK>> (nullable, CUSTOMER or AGENT)
+  actor_staff_id : uuid <<FK>> (nullable, STAFF)
+  * reason : varchar (why, NOT NULL)
+  * resource_type : varchar (logical reference, no FK)
+  * resource_id : uuid (logical reference, no FK)
+  * occurred_at : timestamptz
+}
+
+entity "audit_log_ledger_link (M1)" as audit_log_ledger_link {
+  * audit_id : bigint <<PK>> <<FK>>
+  * ledger_transaction_id : uuid <<PK>> <<FK>>
+}
+
+entity "app_setting (M1)" as app_setting {
+  * key : varchar <<PK>> (limits, min and max payment, commission rate, timeouts, retries)
+  --
+  * value : jsonb
+  updated_by_staff_id : uuid <<FK>> (nullable for seeded values)
+  * updated_at : timestamptz
+}
+
+entity "payment (M2)" as payment {
+  * id : uuid <<PK>>
+  --
+  * reference : varchar <<UK>>
+  * initiator_id : uuid <<FK>> (authenticated customer or agent)
+  * idempotency_key : varchar (UNIQUE together with initiator_id)
+  * request_hash : varchar (SHA-256 of the canonical request)
+  * payer_id : uuid <<FK>> (customer)
+  agent_id : uuid <<FK>> (nullable)
+  * service_id : uuid <<FK>>
+  * input_values : jsonb (meter number, phone number)
+  * bill_amount : numeric (NUMERIC(19,2))
+  * fee_amount : numeric (NUMERIC(19,2), actual fee charged)
+  * total_amount : numeric (NUMERIC(19,2))
+  * fee_rule_id : uuid <<FK>> (applied fee rule version)
+  * fee_rule_version : int (composite FK with fee_rule_id)
+  promotion_id : uuid <<FK>> (nullable)
+  * state : varchar (one of the 8 states)
+  * created_at : timestamptz
+  * updated_at : timestamptz
+}
+
+entity "payment_state_history (M2)" as payment_state_history {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>>
+  from_state : varchar (nullable for the first row)
+  * to_state : varchar
+  * reason : varchar
+  * occurred_at : timestamptz
+}
+
+entity "biller (M3)" as biller {
+  * id : uuid <<PK>>
+  --
+  * code : varchar <<UK>>
+  * name : varchar
+  * active : boolean
+  * created_at : timestamptz
+}
+
+entity "service (M3)" as service {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * code : varchar (UNIQUE with biller_id)
+  * name : varchar
+  * category : varchar (ELECTRICITY, WATER, MOBILE, INTERNET)
+  * min_amount : numeric (NUMERIC(19,2))
+  * max_amount : numeric (NUMERIC(19,2))
+  * active : boolean
+}
+
+entity "service_input_field (M3)" as service_input_field {
+  * id : uuid <<PK>>
+  --
+  * service_id : uuid <<FK>>
+  * name : varchar (UNIQUE with service_id)
+  * label : varchar
+  pattern : varchar (validation regex, nullable)
+  * required : boolean
+}
+
+entity "refund (M3)" as refund {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>> (payment must be Completed)
+  * requested_by_user_id : uuid <<FK>> (customer)
+  * amount : numeric (NUMERIC(19,2), CHECK greater than 0)
+  * reason : varchar
+  * status : varchar (REQUESTED, APPROVED, REJECTED)
+  * requested_at : timestamptz
+  decided_by_staff_id : uuid <<FK>> (nullable until decided)
+  decided_at : timestamptz
+  decision_reason : varchar
+}
+
+' ================= Relationships =================
+app_user ||--|| wallet : owns
+wallet ||--o{ ledger_account : "has available and held"
+biller |o--o| ledger_account : "payable account"
+ledger_transaction ||--|{ ledger_entry : postings
+ledger_account ||--o{ ledger_entry : "is posted to"
+ledger_transaction |o--o| ledger_transaction : "reversed by"
+payment |o--o{ ledger_transaction : "caused by"
+refund |o--o{ ledger_transaction : "posts reversals"
+biller ||--o{ service : provides
+service ||--o{ service_input_field : requires
+service ||--o{ fee_rule : "fee versions"
+biller ||--o{ promotion : "zero fee window"
+app_user ||--o{ payment : "pays as payer"
+app_user |o--o{ payment : "pays as agent"
+app_user ||--o{ payment : "initiates"
+service ||--o{ payment : "is paid"
+fee_rule ||--o{ payment : "applied to"
+promotion |o--o{ payment : "applied to"
+payment ||--o{ payment_state_history : history
+payment ||--o{ refund : "refunded by"
+app_user ||--o{ refund : requests
+staff_account |o--o{ refund : decides
+app_user ||--o{ agent_commission : earns
+payment ||--o| agent_commission : generates
+ledger_transaction |o--o| agent_commission : "pays"
+ledger_transaction |o--o| agent_commission : "cancels"
+staff_account |o--o{ fee_rule : "created by"
+staff_account |o--o{ promotion : "created by"
+staff_account |o--o{ app_setting : "updated by"
+app_user |o--o{ audit_log : "acts as actor"
+staff_account |o--o{ audit_log : "acts as actor"
+audit_log ||--o{ audit_log_ledger_link : covers
+ledger_transaction ||--o{ audit_log_ledger_link : "is covered by"
+
 @enduml
