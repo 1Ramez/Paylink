@@ -1,4 +1,52 @@
 @startuml
-title seq-refund (replace with the real diagram)
-' Use the names from docs/glossary.md
+title Refund a Failed Payment
+
+actor Customer
+participant "Payment Processing" as PP
+participant "Biller Integration" as BI
+participant "AquaCo" as AC
+participant "Accounts and Wallet" as AW
+participant "Notifications" as N
+
+note over PP, AW
+    Precondition: Payment state = FundsHeld
+    Funds are still held in the customer's wallet.
+end note
+
+PP -> BI: Submit payment to AquaCo
+BI -> AC: Submit bill payment
+PP -> PP: Set payment state to SentToBiller
+alt AquaCo refuses with an error code
+    AC --> BI: Refused(errorCode)
+    BI --> PP: Refused(errorCode)
+
+    PP -> PP: Set payment state to Failed
+    PP -> PP: Validate transition Failed -> Refunded
+
+    PP -> AW: Release held funds to available balance
+    AW -> AW: Update held and available balance
+    AW -> AW: Write ledger entry (Hold Release)
+    AW --> PP: Funds released successfully
+
+    PP -> PP: Update payment state to Refunded
+    PP -> PP: Write audit log (Refund successful, errorCode)
+
+    PP -> N: Send refund confirmation SMS
+    N -> Customer: SMS: Your payment has been refunded
+
+else Payment result is Unknown
+    AC --> BI: No definitive result
+    BI --> PP: Unknown
+
+    PP -> PP: Set payment state to Unknown
+    PP -> PP: Write audit log (Automatic refund skipped - Unknown)
+
+    note over PP, AW
+        No hold release.
+        Do not transition to Refunded.
+        Await payment reconciliation.
+    end note
+end
+
 @enduml
+
