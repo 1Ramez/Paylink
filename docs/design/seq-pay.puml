@@ -1,4 +1,99 @@
-@startuml
-title seq-pay (replace with the real diagram)
-' Use the names from docs/glossary.md
+@startuml PayLink_PayBill_Sequence
+' PayLink - "Pay a bill" sequence diagram
+' Source: Student Brief, section 2.2 (9 steps), 2.5 (life cycle), 2.6 (business rules)
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #3B5B92
+skinparam ParticipantBackgroundColor #F8FAFF
+skinparam ArrowColor #3B5B92
+autonumber stop
+
+title PayLink - Pay a Bill (Sara pays 350.00 EGP electricity bill)
+
+actor "Sara\n(Customer)" as C
+participant "AccountService" as ACC
+participant "PaymentService" as PAY
+participant "FeeService" as FEE
+participant "FraudService" as FR
+participant "WalletService\n(Ledger)" as WAL
+participant "ElectroCoAdapter" as AD
+participant "ElectroCo" as EC <<external>>
+participant "NotificationService" as NOT
+participant "SMS / Push\nProvider" as SMS <<external>>
+participant "ReconciliationJob" as REC
+
+== 1. Login and limits ==
+C -> ACC : login(phone, password)
+ACC -> ACC : identify customer,\nload verification level\n(basic: max 5,000 EGP/day)
+ACC --> C : session token
+
+== 2. Bill inquiry ==
+C -> PAY : inquireBill(ElectroCo, meterNo)
+PAY -> AD : inquire(meterNo)
+AD -> EC : GET /bills/{meterNo}
+EC --> AD : 350.00 EGP due
+AD --> PAY : Bill(350.00)
+
+== 3. Fee and total ==
+PAY -> FEE : calculateFee(ElectroCo, 350.00)
+FEE --> PAY : fee = 2.50
+PAY --> C : 350.00 + 2.50 = total 352.50
+
+== 4. Fraud checks ==
+C -> PAY : pay(billRef, 352.50, idempotencyKey)
+PAY -> PAY : check idempotency key;\ncreate Payment [Initiated]
+PAY -> FR : check(customer, 352.50)
+FR -> FR : daily limit, payments in\nlast minute, account blocked?
+FR --> PAY : pass
+note right of PAY : fail or insufficient funds\n-> Rejected (flow stops)
+
+== 5. Hold the money ==
+PAY -> WAL : hold(customer, 352.50, paymentId)
+WAL -> WAL : available -352.50, held +352.50\n(ledger entry)
+WAL --> PAY : held
+PAY -> PAY : state = FundsHeld
+
+== 6. Call the biller ==
+PAY -> AD : pay(paymentRef, meterNo, 350.00)
+PAY -> PAY : state = SentToBiller
+AD -> EC : POST /payments (unique reference)\n[timeout 10 s]
+
+== 7. Confirmation ==
+alt biller confirms
+  EC --> AD : paid
+  AD --> PAY : Confirmed
+  PAY -> WAL : capture(hold): final charge,\ncredit fee income 2.50,\nagent commission (if agent)
+  PAY -> PAY : state = Completed
+  PAY --> C : receipt (Completed)
+else biller refuses
+  EC --> AD : refused (error code)
+  AD --> PAY : Refused
+  PAY -> PAY : state = Failed
+  PAY -> WAL : release(hold) to wallet
+  PAY -> PAY : state = Refunded
+else no answer within 10 s
+  AD --> PAY : Timeout
+  PAY -> PAY : state = Unknown\n(money stays held)
+  PAY --> C : "payment is being processed"
+  loop re-query after 1, 5 and 15 min
+    PAY -> AD : queryStatus(paymentRef)
+    AD -> EC : GET /payments/{ref}
+  end
+  note right of PAY : confirmed -> Completed; refused -> Failed;\nstill no answer -> wait for reconciliation\n(never refunded automatically)
+end
+
+== 8. Receipt ==
+PAY -> NOT : paymentResult(payment)
+NOT -> SMS : send SMS + push
+SMS --> NOT : delivered
+note right of NOT : on failure: retry 3 times,\nthen mark undelivered
+
+== 9. Night reconciliation ==
+EC -> REC : settlement file (payments received)
+REC -> PAY : load PayLink payments of the day
+PAY --> REC : payments
+REC -> REC : compare and flag differences;\nresolve Unknown payments;\nproduce daily report
+
 @enduml
