@@ -36,6 +36,8 @@ Rules:
 | M4-01 | 2026-11-24 | Member 4 | DevOps (repo foundation) | Claude Sonnet 5.5 | Structured prompt (role, context, constraints, output format) asking for the repo folder and file structure as a zip, click-by-click steps to protect `main`, and whether to protect before or after the first push. Full text: M4-01 below. | A zip with the repo skeleton (8 empty module packages, docs with glossary, requirements template and 6 PlantUML stubs, PR template, README, .gitignore, .env.example), a tree view, numbered first-push and branch-protection steps, plan limitations for private repos (flagged as uncertain), and a verification checklist. | Accepted: the structure matched what was asked, it contained no Dockerfile, compose file, CI or app code as the constraints required, and it answered the push-before-protection question (push first, because protection blocks the first commit). |
 | M4-02 | 2026-11-25 | Member 4 | DevOps (runnable app and containers) | Claude Sonnet 5.5 | Structured prompt asking for the minimum runnable app and containers: FastAPI `/health`, `config.py`, one pytest test, requirements files, `pyproject.toml`, Dockerfile, `docker-compose.yml` (app + postgres:16 with healthcheck), `.dockerignore`, plus verification commands. Full text: M4-02 below. | Nine files, each in its own code block, plus commands to verify (`docker compose up --build`, a curl to `/health`, `pip install` and `pytest`). It used compatible version ranges and noted that image tags are floating. | Accepted: the file contents were used unchanged; `ruff check .` and `pytest` (1 passed) ran clean on my machine and the stack started. The verification commands needed Windows fixes: `source .venv/bin/activate` does not work in Command Prompt (use `.venv\Scripts\activate`), the curl must use `localhost` not `0.0.0.0`, and Docker Desktop must be running first. |
 | M4-03 | 2026-11-25 | Member 4 | DevOps (CI pipeline) | Claude Sonnet 5.5 | Structured prompt asking for `.github/workflows/ci.yml` with one job named exactly `build-test` (checkout, Python 3.12 with pip cache, install, `ruff check .`, pytest with coverage, `docker build`), under 40 lines, plus where to see runs, what to do on failure, and a note on a 70% coverage threshold. Full text: M4-03 below. | A 22-line workflow with a comment per step, pinned `actions/checkout@v4` and `actions/setup-python@v5`, where to see runs, a failure table, and how to add `--cov-fail-under=70` later (not implemented). It said it was unsure whether those action versions are the newest majors. | Accepted: the file was used unchanged; the first run on `feat/ci` passed green in 37 seconds and the job is named `build-test`, so it can be required on `main`. The uncertain action versions worked, and I can bump them later if newer majors exist. |
+| M4-04 | 2026-11-25 | Member 4 | Requirements (user stories and NFRs) | Claude Sonnet 5.5 | Structured prompt (business-analyst role): write exactly 5 user stories (US-21 to US-25) for FR-22, FR-23, FR-26 and FR-28 with Given/When/Then acceptance criteria, plus 2 measurable NFRs (testability with 70% line coverage, deployability with `docker compose up`), and list ambiguities instead of guessing. The output format asked for the stories, then an NFR table, then the ambiguities. Full text: M4-04 below. | One markdown document with 5 stories (US-21 to US-25, 2 to 3 criteria each, using the exact payment state names), an NFR table (70% line coverage on `src/paylink/modules/` measured with pytest-cov in CI; stack healthy within 5 minutes on a first run and 60 seconds on a re-run, measured with `docker compose up -d --build --wait`), and 7 ambiguities. | Fixed: the answer followed my prompt's output format, but I needed the stories and the NFRs as separate files so teammates can add their own sections without merge conflicts, and my prompt did not ask for that. I improved the prompt by adding the file split (see M4-05). The deployability limits (5 minutes and 60 seconds) were the AI's proposal and still have to be replaced with times I measure. |
+| M4-05 | 2026-11-25 | Member 4 | Requirements (file structure) | Claude Sonnet 5.5 | Follow-up prompts: "can you give me the stories and nfr as seperated markdowns", then "make them as the main file not member4 file, and tell me where to place them in the folders structure". | The content was split into two team-wide files without member names: `docs/user-stories.md` (stories under the module heading "Notifications, reconciliation and admin totals", plus ambiguities 1 to 6) and `docs/non-functional-requirements.md` (the NFR table plus notes). The NFR IDs were changed to `NFR-TEST-01` and `NFR-DEPLOY-01` so they cannot clash with teammates' IDs. | Accepted: the stories, acceptance criteria and NFR numbers are unchanged from M4-04; only the file structure and IDs changed, and both files go in `docs/` next to `requirements.md`. |
 
 
 ## Full prompts (Member 1)
@@ -798,6 +800,47 @@ OUTPUT FORMAT
 2. Where to see the run in GitHub.
 3. What to do when lint or tests fail.
 4. A note (do not implement) on how to add a 70% coverage threshold later.
+```
+
+</details>
+
+<details>
+<summary>M4-04: user stories and NFRs (Notifications, Reconciliation, admin totals)</summary>
+
+```
+ROLE
+You are a business analyst who writes testable user stories and measurable non-functional requirements.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Customers pay utility bills from a
+  wallet. Billers: ElectroCo (REST, fast), AquaCo (XML, slow), TopUpNet (async callback), NetCo (daily batch CSV).
+- My modules: Notifications and Reconciliation, plus admin totals.
+- Requirements I must cover:
+  FR-22 (Must): customer receives an SMS and a push message on completion and on failure.
+  FR-23 (Should): a failed notification is retried 3 times, then marked undelivered. The payment still completes if
+  the SMS provider is down.
+  FR-26 (Should): the system produces a daily reconciliation report from the biller's settlement file. Differences
+  are flagged for support, for example the settlement file lists a payment that PayLink has as Failed.
+  FR-28 (Could): an admin can view daily totals: payments, fees earned, commissions paid, failures per biller.
+- Payment states: Initiated, FundsHeld, SentToBiller, Completed, Rejected, Failed, Unknown, Refunded.
+
+TASK
+1. Write exactly 5 user stories, IDs US-21 to US-25, one per requirement above (FR-22 can have two: completion and
+   failure). Each story has: ID, FR link, priority, "As a / I want / so that", and 2 to 3 acceptance criteria in
+   Given / When / Then form.
+2. Write 2 non-functional requirements with measurable numbers and how each is measured:
+   a) Testability: at least 70% line coverage on domain logic, measured in CI.
+   b) Deployability: the full stack starts with the command docker compose up and reaches a healthy state. Suggest
+      a realistic time limit and say how to measure it.
+
+CONSTRAINTS
+- Each acceptance criterion must be testable (a clear pass or fail).
+- Use the exact state names and terms above; do not invent new features.
+- If something is ambiguous, list it as a question at the end instead of guessing.
+
+OUTPUT FORMAT
+Markdown: the 5 stories, then a table for the 2 NFRs (ID, quality, requirement with number, how measured), then a
+short list of ambiguities.
 ```
 
 </details>

@@ -163,7 +163,7 @@
 
 |              |                        |
 | ------------ | ---------------------- |
-| **FRs**      | FR-20, FR-21, FR-25    |
+| **FRs**      | FR-20, FR-21 FR-25     |
 | **Priority** | Must (FR-21 is Should) |
 
 **As a** support employee, **I want to** find a payment by its reference, see its full history, and block or unblock an account, **so that** I can answer customer complaints and stop suspicious activity quickly.

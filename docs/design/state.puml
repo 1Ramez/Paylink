@@ -1,4 +1,58 @@
-@startuml
-title state (replace with the real diagram)
-' Use the names from docs/glossary.md
+@startuml PayLink_Payment_State
+' PayLink - Payment state diagram (FR-11)
+' Source: Student Brief, section 2.5 Payment life cycle
+' Contains exactly the 9 transitions of the section 2.5 table; no others are allowed.
+
+hide empty description
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam ArrowColor #3B5B92
+skinparam state {
+  BorderColor #3B5B92
+  BackgroundColor #F8FAFF
+  BackgroundColor<<final>> #E8F5E9
+}
+
+title PayLink - Payment Life Cycle (section 2.5)
+
+state Initiated
+state FundsHeld
+state SentToBiller
+state Unknown
+state Failed
+state Completed <<final>>
+state Rejected <<final>>
+state Refunded <<final>>
+
+[*] --> Initiated
+
+Initiated --> FundsHeld : Fraud checks pass and\nwallet has enough funds
+Initiated --> Rejected : Fraud check fails or\nfunds are insufficient
+
+FundsHeld --> SentToBiller : Request sent to biller
+
+SentToBiller --> Completed : Biller confirms
+SentToBiller --> Failed : Biller refuses
+SentToBiller --> Unknown : No answer within\nthe timeout
+
+Unknown --> Completed : Biller later confirms\n(callback, retry or settlement file)
+Unknown --> Failed : Biller later refuses, or\nreconciliation finds no payment
+
+Failed --> Refunded : Hold released to the wallet
+
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Unknown
+  Never refunded automatically:
+  money is only returned once the system
+  is sure the biller did not receive it.
+end note
+
+legend bottom
+  Completed, Rejected and Refunded are final.
+  Every payment is in exactly one state; only the transitions shown are allowed.
+endlegend
+
 @enduml
