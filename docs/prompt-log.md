@@ -23,6 +23,17 @@ Rules:
 
 | ID | Date | Author | Stage | Tool and model | Prompt | Summary of answer | Verdict and why |
 |----|------|--------|-------|----------------|--------|-------------------|-----------------|
+| M2-01 | 2026-11-24 | Member 2 | Design (usecase.puml, first version) | Claude, Claude Opus 5.5 | "make usecase diagram using PlantUML 3.2 Functional requirements", with the brief PDF attached. Full text: M2-01 below. | PlantUML use case diagram covering FR-1 to FR-28: 4 primary actors, 4 biller actors plus SMS/Push and Scheduler, use cases grouped in packages per module, include/extend relations, notes for FR-11 and FR-18. The AI said it could not render the file in its environment. | Fixed: complete, but when rendered the arrows overlapped and the diagram was hard to read; improved in M2-02. |
+| M2-02 | 2026-11-24 | Member 2 | Design (usecase.puml layout) | Claude, Claude Opus 5.5 | "The arrows overlap each other, try to improve the look." Full text: M2-02 below. | Re-laid out the diagram so all arrows flow left to right (primary actors left, external systems right), removed the packages and used colours with a legend, merged the 4 billers into one "Biller System" actor, wrote extends as `Base <.. Extension`, and moved the long audit-log arrows into a legend note. Layout was checked with Graphviz because PlantUML could not run in the AI's environment. | Accepted: far fewer crossings and every FR still present. The trade-off (audit-log includes for admin and support actions shown only as a legend note) was reviewed and kept. |
+| M2-03 | 2026-11-24 | Member 2 | Design (usecase.puml, FR-4) | Claude, Claude Opus 5.5 | "In FR-4 the agent and the customer have the same use case and that is wrong, can you separate them?" Full text: M2-03 below. | Split "Top Up Wallet (card / agent cash)" into "Top Up Wallet by Card (simulated)" for the Customer and "Deposit Cash into Customer Wallet" for the Agent; both include "Record Ledger Entry". The AI also tried splitting Pay Bill the same way, but kept it shared because the split produced a long crossing arrow, and said so. | Fixed: the first answer modelled two different actor goals (self top-up by card, agent taking cash at the counter) as one use case. Pay Bill stays shared on purpose: FR-17 says the agent pays on behalf of the customer, and commission is an extend. |
+| M2-04 | 2026-11-24 | Member 2 | Design (usecase.puml, FR-8) | Claude, Claude Opus 5.5 | First: "Why are the customer and the biller system both linked to FR-8?" Then: "Shouldn't this FR be broken down more because it is important?" Full text: M2-04 below. | Explained primary actor (customer starts the inquiry) versus secondary actor (PayLink asks the biller for the amount, section 2.2 step 2). Then split Inquire Bill into include "Validate Bill Reference", include "Fetch Bill from Biller" (now the only use case linked to the Biller), include "Calculate Service Fee", and extend "Show Inquiry Error". Warned against decomposing further into UI steps. | Accepted: the explanation matched the brief, and the breakdown shows exactly where the biller takes part. A legend note was added that NetCo has no live inquiry. |
+| M2-05 | 2026-11-24 | Member 2 | Design (usecase.puml, FR-11) | Claude, Claude Opus 5.5 | "You did not do the FR-11 life cycle in detail, please do it." Then: "I want it inside the one use case diagram, all of them." Full text: M2-05 below. | First answer: a separate detailed state diagram, saying a life cycle belongs in a state diagram. After the follow-up: a version of the use case diagram with one use case per allowed transition (e.g. "Hold Funds: Initiated -> FundsHeld") linked by include/extend with guard conditions. | Rejected: the merged version made the use case diagram much larger and mixed state behaviour into a diagram meant to show actors and goals. I went back to the previous version (FR-11 in the legend) and kept the life cycle in its own state diagram (M2-08). |
+| M2-06 | 2026-11-24 | Member 2 | Design (usecase.puml, FR-19) | Claude, Claude Opus 5.5 | "Why does FR-19 extend FR-18? Shouldn't it extend FR-9 and FR-11?" Full text: M2-06 below. | Explained that the velocity rule is part of the Fraud Checks module (section 3.1: daily limits, velocity rules, blocking), so the extension point is in "Run Fraud Checks", which Pay Bill already includes. FR-11 is not a use case in the chosen version, so nothing can extend it. Extending Pay Bill directly was called acceptable but less precise. | Accepted: kept FR-19 extending FR-18, because the explanation matches the module definition in the brief. |
+| M2-07 | 2026-11-24 | Member 2 | Design (usecase.puml, FR-26) | Claude, Claude Opus 5.5 | "Isn't FR-26 done by the system? It has no actor?" Then: "So it was a mistake?" Full text: M2-07 below. | Agreed and fixed: the Scheduler (time) is now the primary actor of "Reconcile Nightly Settlement File", the Biller System is the secondary actor that sends the settlement file, and a new use case "Review Reconciliation Report" was added for the Support Employee (hard case 7). The AI confirmed that linking Support as the initiator was its mistake. | Fixed: the earlier answers showed the Support Employee as the one who starts reconciliation, but the brief says the system produces the report every night and support only reviews the flagged differences. |
+| M2-08 | 2026-11-24 | Member 2 | Design (state.puml and PDF) | Claude, Claude Opus 5.5 | "payment state diagram (exactly the sec. 2.5 transitions)", then "no, I want it as PDF", then "I want the payment state code in puml". Full text: M2-08 below. | First version (from M2-05) added entry actions, guards and hard-case notes. Rewritten with only the 8 states and the 9 transitions of section 2.5, event names worded as in the table, plus one note that Unknown is never refunded automatically. PDF drawn with Graphviz, because PlantUML could not run in the AI's environment; the .puml code was given separately. | Fixed: the first version went beyond section 2.5 (entry actions and notes not in the table); the improved prompt asked for exactly the section 2.5 transitions. The PDF is a Graphviz rendering, so it is close to, but not identical with, the PlantUML output. |
+| M2-09 | 2026-11-24 | Member 2 | Design (seq-pay.puml and PDF) | Claude, Claude Opus 5.5 | "'pay a bill' sequence diagram (9 steps incl. hold, biller call, timeout to Unknown), pdf". Full text: M2-09 below. | PlantUML sequence diagram of Sara's 350.00 EGP electricity payment with the 9 steps of section 2.2 as dividers, 11 participants following the modules in section 3.1, an `alt` for biller confirms / refuses / no answer within 10 s (Unknown, money stays held, `loop` re-query after 1, 5 and 15 min), and notes for rejection and notification retry. PDF drawn by a small script that reads the same .puml file. | Accepted: covers all 9 steps, uses the same state names as the state diagram, and shows hold, biller call and timeout to Unknown as asked. The .puml still has to be rendered in PlantUML to confirm the layout. |
+| M2-10 | 2026-11-25 | Member 2 | Requirements (US-1 to US-7) | Claude, Claude Opus 5.5 | "7 user stories (pay a bill, idempotency, life cycle, hold and release, Unknown and retries, limits, velocity block, support search and block; merge related FRs)", then "I want it in a .md file". Improved prompt: "There are more details you are not mentioning." Then 4 trimming prompts (remove the business rules table; remove the Priority, Hard cases and Module columns; remove hard cases from every story; remove the intro). Full text: M2-10 below. | First answer: 7 stories in As a / I want / so that form with Given / When / Then criteria, limits and velocity merged into one story. After the improved prompt: added fee types with worked examples, minimum single payment 5 EGP, agent commission 40% on completion, notification on failure, SMS provider down, up to 3 re-queries, exact decimals, fraud checks as a chain of rules, FR-3, FR-24 and FR-25 links, and the full section 2.5 transition table. The AI listed 6 assumptions not in the brief. | Fixed: the first answer missed several rules from sections 2.6, 2.7 and 3.2 (fee types, 5 EGP minimum, commission, failure notification). The final file keeps the detailed criteria but drops the extra tables. The 6 assumptions (AC-2.5, AC-5.8, AC-5.9, AC-6.3, AC-6.5, AC-7.4) still need team approval. |
+| M2-11 | 2026-11-25 | Member 2 | Requirements (NFR-1, NFR-2) | Claude, Claude Opus 5.5 | "NFRs: performance (100 payments/sec for 1 min), Unknown within 10 s timeout". Improved prompt: "I want NFR only." Full text: M2-11 below. | First answer: 2 NFRs with acceptance criteria and how to measure them (k6 / JMeter / Locust load test, mock biller with a 12 s delay), including 2 numbers not in the brief (0% HTTP 5xx, at least 20 test runs). After the improved prompt: a single table with ID, quality and requirement. | Fixed: the first answer added measurement details and invented targets I did not ask for; only the two NFR statements from the brief were kept. |
 
 ## Member 3
 
@@ -686,6 +697,155 @@ Any approved financial reversal must use new ledger transactions, not modificati
 - Admin must be able to edit fee and limit configuration without redeployment.
 - Configuration changes must be auditable.
 - Do not invent a global promotion-overlap restriction.
+```
+
+</details>
+
+
+### Full prompts (Member 2)
+
+Prompts were written in Egyptian Arabic; the English translation used in the table is given under each original.
+
+<details>
+<summary>M2-01: use case diagram (initial prompt)</summary>
+
+```text
+@"PayLink_Year_Work_Project.pdf" make usecase digram using PlantUML 3.2 Functional requirements
+```
+
+</details>
+
+<details>
+<summary>M2-02: improve the layout</summary>
+
+```text
+الاسهم متداخله في بعض حاول تحسن الشكل
+(The arrows overlap each other, try to improve the look.)
+```
+
+</details>
+
+<details>
+<summary>M2-03: separate the FR-4 use case</summary>
+
+```text
+في fr 4 ال agent and coustomer عندهم نفس اليوز كيس و دا غلط ممكن تفصلهم
+(In FR-4 the agent and the customer have the same use case and that is wrong, can you separate them?)
+```
+
+</details>
+
+<details>
+<summary>M2-04: FR-8 actors and breakdown</summary>
+
+```text
+ليه في fr 8 الكستمر و ال billers sys مرتبطين بيها ؟
+(Why are the customer and the biller system both linked to FR-8?)
+
+مش المفروض ال fr تتفصل اكتر عشان مهمه؟
+(Shouldn't this FR be broken down more because it is important?)
+```
+
+</details>
+
+<details>
+<summary>M2-05: FR-11 life cycle in the use case diagram</summary>
+
+```text
+fr 11 معملتش انت اللايف سايكل بالتفصيل ياريت تعملها
+(You did not do the FR-11 life cycle in detail, please do it.)
+
+انا عايزها جوا ال يوز كيس ديجرام واحد كلهم
+(I want it inside the one use case diagram, all of them.)
+
+[then the previous version was re-uploaded with:]
+هنشتغل ع دا خلاص
+(We will work on this one.)
+```
+
+</details>
+
+<details>
+<summary>M2-06: FR-19 extend target</summary>
+
+```text
+ليه fr 19 بت اسكتند 18 مش المفروض من 9 و 11
+(Why does FR-19 extend FR-18? Shouldn't it extend FR-9 and FR-11?)
+```
+
+</details>
+
+<details>
+<summary>M2-07: FR-26 actor</summary>
+
+```text
+مش 26 السيتم هو اللي بيعمله ملهاش اكتور ؟
+(Isn't FR-26 done by the system? It has no actor?)
+
+كانت غلطه يعني ؟
+(So it was a mistake?)
+```
+
+</details>
+
+<details>
+<summary>M2-08: payment state diagram</summary>
+
+```text
+payment state diagram (exactly the sec. 2.5 transitions)
+
+لا انا عايزها pdf
+(No, I want it as PDF.)
+
+عايز payment state code بتاع puml
+(I want the payment state code in puml.)
+```
+
+</details>
+
+<details>
+<summary>M2-09: pay-a-bill sequence diagram</summary>
+
+```text
+"pay a
+bill" sequence diagram (9 steps incl. hold, biller call, timeout to Unknown)
+pdf
+```
+
+</details>
+
+<details>
+<summary>M2-10: user stories</summary>
+
+```text
+7 user
+stories (pay a bill, idempotency, life cycle, hold and release, Unknown and retries,
+limits, velocity block, support search and block; merge related FRs);
+
+عايزها في فايل .md
+(I want it in a .md file.)
+
+في تفاصيل اكتر انت مش ذاكرها
+(There are more details you are not mentioning.)
+
+[then 4 trimming prompts, each quoting the part to remove, followed by:]
+شيل دي ملهاش لزمه      (Remove this, it is not needed.)   -> Business rules table
+شيل دول                 (Remove these.)                     -> Priority, Hard cases and Module(s) columns
+شيل الهارد كيس في كل يوزر استوري (Remove the hard cases in every user story.)
+شيل دول                 (Remove these.)                     -> Source line and intro notes
+```
+
+</details>
+
+<details>
+<summary>M2-11: NFRs</summary>
+
+```text
+NFRs:
+performance (100 payments/sec for 1 min), Unknown within 10 s timeout
+
+انا عايز nfr بس
+(I want NFR only.)
 ```
 
 </details>
