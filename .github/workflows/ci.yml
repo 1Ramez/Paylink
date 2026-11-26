@@ -16,7 +16,7 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Lint                  # 4. style and error checks
         run: ruff check .
-      - name: Test with coverage    # 5. run tests, show uncovered lines
-        run: pytest --cov=src/paylink --cov-report=term-missing
+      - name: Test with coverage    # 5. run tests, enforce 70% on domain logic
+        run: pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70
       - name: Build Docker image    # 6. check the image builds
         run: docker build -t paylink:ci .
