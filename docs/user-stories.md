@@ -1,12 +1,94 @@
 # User stories
 
-Stories are grouped by module. Each module owner adds a section below with their own stories, keeping the IDs unique. Acceptance criteria use Given / When / Then.
+Stories are grouped by module and all use the same style: ID, FR link, priority, story, and acceptance criteria in Given / When / Then form. Tags: [Spec ...] comes from the brief, [Design] is a team design decision, [Assumption] goes beyond the brief. Questions and decisions are in `docs/questions-and-decisions.md`.
 
 Payment states used: Initiated, FundsHeld, SentToBiller, Completed, Rejected, Failed, Unknown, Refunded.
 
-## Payment processing, wallet holds, fraud checks and support
+## Accounts, wallet, fees and audit (US-01 to US-07)
 
-### US-8: Pay a bill from the wallet
+### US-01: Customer registration
+
+- **FR:** FR-1
+- **Priority:** Must
+- **Story:** As a customer, I want to register an account that starts at the Basic verification level, so that I can start using PayLink with the basic daily limit.
+- **Acceptance criteria:**
+  1. Given a person without a PayLink account, when they submit valid registration information, then the system creates a customer account with the Basic verification level. [Spec FR-1]
+  2. Given a person without a PayLink account, when they submit valid registration information, then the system creates a wallet linked to that customer with an available balance of 0.00 EGP and a held balance of 0.00 EGP.
+  3. Given a person without a PayLink account, when they submit valid registration information, then the customer receives a unique account identifier.
+
+### US-02: Upgrade the customer verification level
+
+- **FR:** FR-2, FR-25
+- **Priority:** Should
+- **Story:** As a customer, I want my account upgraded from Basic to Verified when an authorized admin approves it, so that the higher daily limit applies to my payments.
+- **Acceptance criteria:**
+  1. Given a customer with the Basic verification level, when an authorized user approves the upgrade to Verified, then the customer's verification level changes to Verified. [Spec FR-2]
+  2. Given a customer with the Basic verification level, when an authorized user approves the upgrade to Verified, then the daily payment limit changes from 5,000 EGP to 30,000 EGP for later payments, read from configuration. [Spec section 2.6]
+  3. Given a customer with the Basic verification level, when an authorized user approves the upgrade to Verified, then the change is written to the audit log with who, when and why. [Spec FR-25, administrative action]
+
+### US-03: View wallet balance and transaction history
+
+- **FR:** FR-3, FR-5
+- **Priority:** Must
+- **Story:** As a customer, I want to view my available balance, my held balance and my transaction history, so that I can see what money I have and where it went.
+- **Acceptance criteria:**
+  1. Given a customer with an active wallet, when the customer requests the wallet information, then the system shows the available balance and the held balance (held funds are reserved for payments that are not yet confirmed). [Spec FR-3]
+  2. Given a customer with an active wallet, when the customer requests the wallet information, then the system shows the wallet's transaction history, each item backed by a ledger entry.
+  3. Given a customer with an active wallet, when the customer requests the wallet information, then both balances are computed as the sum of ledger entries and no stored balance is overwritten. [Spec FR-5]
+
+### US-04: Top up the wallet
+
+- **FR:** FR-4, FR-5
+- **Priority:** Must
+- **Story:** As a customer, I want to add funds to my wallet by simulated card or agent cash, so that I have money to pay my bills.
+- **Acceptance criteria:**
+  1. Given a customer with an active wallet, when the customer completes a simulated card top-up or an agent cash top-up, then the system records the top-up as a financial transaction with a ledger entry for the exact amount. [Spec FR-4, FR-5]
+  2. Given a customer with an active wallet, when the customer completes a top-up, then the available balance increases by exactly that amount and the held balance does not change.
+  3. Given a customer with an active wallet, when the customer completes a top-up, then the top-up appears in the transaction history.
+  4. [Assumption] Given a top-up request with a reference that was already applied, when the request is repeated, then it is applied once, so it cannot credit the wallet twice (the brief requires idempotency only for payments, FR-10).
+
+### US-05: Keep an accurate financial ledger
+
+- **FR:** FR-5, FR-12, FR-17, FR-25, FR-27
+- **Priority:** Must
+- **Story:** As the system, I want to keep an accurate, traceable record of every wallet balance change, so that no balance is ever wrong or unexplained.
+- **Acceptance criteria:**
+  1. Given an operation that changes a wallet balance (top-up, hold, release, final charge, refund or commission credit), when it is posted, then the system creates the ledger entries for that change and no balance change exists without a ledger entry. [Spec FR-5]
+  2. Given such an operation, when balances are read, then they are derived from ledger entries. [Spec FR-5]
+  3. Given a posted ledger entry, when someone tries to edit or delete it, then this is not possible and a correction is a new reversing transaction.
+  4. Given a hold or charge that would make the available balance negative, when it is posted, then it is rejected. [Spec section 2.7 hard case 4, Correctness target]
+  5. Given any amount calculation, when it runs, then all amounts use exact decimal arithmetic, never floating point. [Spec section 2.6, Rounding]
+  6. [Design] Given any posted transaction, when it is saved, then it is balanced: total debits equal total credits (double-entry ledger).
+
+### US-06: Apply service fees, promotions and agent commissions
+
+- **FR:** FR-16, FR-17
+- **Priority:** Must (fee rules and promotions); Should (agent commission)
+- **Story:** As a customer or an agent, I want the correct service fee charged, any promotion applied and the agent commission paid, so that payments cost what the rules say and agents are paid fairly.
+- **Acceptance criteria:**
+  1. Given a customer pays a bill for a supported service with a configured fee rule, when the fee is calculated, then the system applies the rule: electricity and water fixed 2.50 EGP; mobile top-up 1.5% of the amount with a minimum of 1 EGP; internet 2 EGP up to and including 200 EGP and 4 EGP above 200 EGP. [Spec section 2.6]
+  2. Given a promotion configured for one biller, when the payment is inside the promotion's start and end dates, then the fee is 0 for that biller and other billers keep their normal fee. [Spec section 2.6]
+  3. Given a fee calculation, when the customer sees the quote, then the total equals the bill amount plus the fee.
+  4. Given an agent made the payment, when the payment becomes Completed, then the commission is 40% of the actual service fee and is credited to the agent's wallet through the ledger. [Spec section 2.6, FR-17]
+  5. [Design] Given the actual fee is 0, when the payment becomes Completed, then no commission is credited and no zero-value ledger entry is created.
+  6. [Design] Given a payment was made, when the fee rule is changed later, then the payment keeps the actual fee charged and the version of the fee rule applied, so past payments never change.
+  7. [Assumption] Given a fee or commission amount, when it is calculated, then it is rounded ROUND_HALF_UP to two decimal places (the brief gives no rounding mode).
+
+### US-07: Manage configuration and audit financial and administrative actions
+
+- **FR:** FR-24, FR-25
+- **Priority:** Should (configuration editing); Must (audit logging)
+- **Story:** As an admin, I want to change fee and limit values without redeploying, with a complete audit trail, so that rules can change quickly and every change can be traced.
+- **Acceptance criteria:**
+  1. Given an authorized admin, when the admin changes a configuration value, then the new value takes effect for payments created after the change, without redeploying. [Spec FR-24]
+  2. Given an authorized admin, when the admin changes a configuration value, then the change is written to the audit log. [Spec FR-25]
+  3. Given an audit record, when it is read, then it shows who acted, when, and why. [Spec Auditability target]
+  4. Given any money movement, when it is posted, then it has an audit record, so 100% of money movements are covered. [Spec FR-25, Auditability target]
+  5. [Design] Given an audit record, when someone tries to edit or delete it through the application, then this is not possible (records are append-only).
+
+## Payment processing, wallet holds, fraud checks and support (US-08 to US-14)
+
+### US-08: Pay a bill from the wallet
 
 - **FR:** FR-9, FR-16, FR-17
 - **Priority:** Must (FR-17: Should)
@@ -20,7 +102,7 @@ Payment states used: Initiated, FundsHeld, SentToBiller, Completed, Rejected, Fa
   6. Given an agent pays on behalf of a customer, when the payment becomes Completed, then 40% of the fee (1.00 EGP for a 2.50 EGP fee) is credited to the agent's wallet.
   7. Given an agent payment that ends Failed, Rejected or Unknown, when its state changes, then no commission is credited.
 
-### US-9: No double charge for a repeated request
+### US-09: No double charge for a repeated request
 
 - **FR:** FR-10
 - **Priority:** Must
@@ -115,15 +197,69 @@ Payment states used: Initiated, FundsHeld, SentToBiller, Completed, Rejected, Fa
   6. Given a blocked account, when support unblocks it, then it can pay again immediately.
   7. Given support blocks or unblocks an account, when the action is saved, then it is written to the audit log with the support user ID, the time, the account and the reason.
 
-### Open questions: payment processing, wallet holds, fraud checks and support
+## Biller catalog, integration and refunds (US-15 to US-20)
 
-1. Must a payment request without an idempotency key be refused (US-9 criterion 5)?
-2. Is the daily limit inclusive, so a payment that reaches exactly 5,000 or 30,000 EGP is allowed (US-13 criterion 4)?
-3. Does the velocity block end by itself after 10 minutes (US-13 criterion 6)? Does "more than 5 payments" count every attempt, or only payments that pass the other checks?
-4. When support blocks an account, are payments already in progress left to finish (US-14 criterion 5)?
-5. When a payment is Rejected, is the customer told only in the API response, or also by SMS or push?
+### US-15: Admin manages billers and services
 
-## Notifications, reconciliation and admin totals
+- **FR:** FR-6
+- **Priority:** Must
+- **Story:** As an admin, I want to add, edit and disable billers and their services, so that the available payment options can be maintained without changing the existing system.
+- **Acceptance criteria:**
+  1. Given an admin managing the Biller Catalog, when the admin adds a new biller or service, then the system saves its configuration so it can be retrieved. [Spec FR-6] [Design]
+  2. Given an admin managing the Biller Catalog, when the admin edits an existing biller or service, then later retrieval returns the updated information. [Spec FR-6]
+  3. Given an admin managing the Biller Catalog, when the admin disables a biller or service, then its status is saved as disabled and its configuration is not deleted. [Spec FR-6] [Design]
+
+### US-16: Customer views billers and required input fields
+
+- **FR:** FR-7
+- **Priority:** Must
+- **Story:** As a customer, I want to view the available billers and the information each service needs, so that I know what to enter to pay.
+- **Acceptance criteria:**
+  1. Given the Biller Catalog contains configured billers and services, when the customer requests the available billers, then the system returns the available billers and their services. [Spec FR-7]
+  2. Given the Biller Catalog contains configured billers and services, when the customer requests the available billers, then each service shows its required input fields, such as meter number for utilities or phone number for mobile top-ups. [Spec FR-7]
+  3. Given a selected biller and service, when the input fields are returned, then they match the requirements configured for that biller and service. [Design]
+
+### US-17: Customer performs a bill inquiry
+
+- **FR:** FR-8, FR-16
+- **Priority:** Must
+- **Story:** As a customer, I want to check the bill amount, the service fee and the total before paying, so that I know exactly what I will be charged.
+- **Acceptance criteria:**
+  1. Given the customer selected a biller and service and entered the required input information, when the customer requests a bill inquiry, then the system sends the inquiry to the appropriate biller and retrieves the bill amount. [Spec FR-8]
+  2. Given the bill amount was retrieved, when the fee is calculated, then the system uses the configured rules: electricity and water fixed 2.50 EGP; mobile top-up 1.5% with a minimum fee of 1 EGP; internet 2 EGP up to and including 200 EGP and 4 EGP above 200 EGP. [Spec section 2.6]
+  3. Given the bill amount and the fee are known, when the inquiry result is shown, then the system displays the bill amount, the service fee and the total (bill amount plus fee), using exact decimal arithmetic. [Spec FR-8] [Design]
+
+### US-18: Integrate ElectroCo, AquaCo and TopUpNet
+
+- **FR:** FR-15
+- **Priority:** Must
+- **Story:** As the system, I want to talk to each biller in its own format while the payment workflow stays independent of provider details, so that billers can be added or changed without touching the rest of the system.
+- **Acceptance criteria:**
+  1. Given a payment request for a supported biller, when Biller Integration processes the request, then the system uses a dedicated adapter for each biller: ElectroCo (REST JSON, immediate confirmation), AquaCo (SOAP-style XML, responses in about 2 to 4 seconds) and TopUpNet (REST JSON, returns accepted first and sends the final result through a callback). [Spec FR-15]
+  2. Given a payment request for a supported biller, when an adapter receives the biller's answer, then it translates the request and response into a common internal result format, so the payment workflow can process the result independently of the biller's protocol. [Design]
+  3. Given AquaCo rejects a payment with an error code (including a payment above the bill amount), when the refusal is received, then the system records the failure as Failed, releases the held funds following the defined Failed to Refunded transition, and sends the customer an SMS explaining the refusal. [Spec hard case #3] [Design]
+
+### US-19: Handle TopUpNet asynchronous callbacks
+
+- **FR:** FR-14
+- **Priority:** Must
+- **Story:** As the system, I want to process TopUpNet's final result once, even if the callback arrives twice, so that duplicate callbacks never repeat financial operations.
+- **Acceptance criteria:**
+  1. Given TopUpNet accepted a payment request and will send its final result to the callback URL, when PayLink receives a callback with success or failed, then the system processes the first valid callback and updates the payment: Completed for success, Failed for failed. [Spec FR-14] [Design]
+  2. Given a callback was already processed for a payment, when the same callback is received again, then the system ignores the duplicate without repeating the payment processing or creating additional financial movements. [Spec FR-14]
+  3. Given a duplicate callback is received, when it is ignored, then the system writes a log entry identifying the duplicate so it can be traced. [Spec hard case #6] [Design]
+
+### US-20: Customer requests a refund with support approval
+
+- **FR:** FR-27
+- **Priority:** Could
+- **Story:** As a customer, I want to request a refund for a Completed payment and have Support review the request, so that mistaken or disputed payments can be handled.
+- **Acceptance criteria:**
+  1. Given a payment in Completed, when the customer submits a refund request, then the system records the request and links it to the original payment, and the payment stays Completed while the request is reviewed. [Spec FR-27] [Design]
+  2. Given a refund request, when Support approves it, then the system records the approval decision. [Spec FR-27] [Design]
+  3. Given Support approved a refund request, when the approval is saved, then the payment state does not change to Refunded and no funds are released, because Completed is final and the only defined refund transition is Failed to Refunded. [Spec section 2.5]
+
+## Notifications, reconciliation and admin totals (US-21 to US-25)
 
 ### US-21: SMS and push message when a payment completes
 
@@ -173,12 +309,3 @@ Payment states used: Initiated, FundsHeld, SentToBiller, Completed, Rejected, Fa
   1. Given two Completed ElectroCo payments on a day (100 EGP and 200 EGP, each with a 2.50 EGP service fee, one made at an agent's terminal), when the admin views the totals for that day, then payments show a count of 2 and a total of 300.00 EGP, fees earned show 5.00 EGP, and commissions paid show 1.00 EGP (40% of 2.50).
   2. Given two Failed ElectroCo payments and one Failed AquaCo payment on a day, when the admin views the totals for that day, then failures per biller show ElectroCo 2 and AquaCo 1.
   3. Given a day with no payments, when the admin views the totals for that day, then payments, fees earned, commissions paid and failures per biller are all 0.
-
-### Open questions: notifications, reconciliation and admin totals
-
-1. Does "failure" in FR-22 and FR-28 mean only Failed, or also Rejected?
-2. What must the SMS and push messages contain (payment reference, amount, reason) and in which language? What is the delivery time limit after the state changes?
-3. Retry rule: does "retried 3 times" mean the first attempt plus 3 retries (4 attempts)? What is the interval between retries? Does it apply to push, or only to SMS and email as written in section 2.6 of the brief?
-4. The brief says the customer is told a payment is being processed when it becomes Unknown. Is that a notification (SMS or push) or only the API response? Should a message also be sent on Refunded?
-5. Does reconciliation only report differences, or does it also resolve Unknown payments (Unknown to Completed or Failed, as the state table allows)? Which billers produce a settlement file, and who receives the report?
-6. Admin totals: is "payments" a count, an amount, or both? Are fees earned gross or net of commissions? Which day boundary applies (Cairo time or UTC), and are only Completed payments counted?
