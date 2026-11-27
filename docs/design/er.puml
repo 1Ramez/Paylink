@@ -1,15 +1,16 @@
 @startuml
-' PayLink - ER Diagram (revision 2, Phase 1)
+' PayLink - ER Diagram (revision 3, Phase 1)
 ' File: docs/design/er.puml   Target: PostgreSQL
 ' Table count: the brief (section 3.4) requires at least 10 tables for the whole system. This file adds none for padding.
-' Every table below is needed by the class diagram. Other members' tables are merged later (see end of header).
+' Every table below is needed by the class diagram. Revision 3 adds the Notifications and Reconciliation tables (M4); fraud and velocity data stay without a table.
 ' Money columns: NUMERIC(19,2), never float. Timestamps: TIMESTAMPTZ. Rounding ROUND_HALF_UP to 2 places is an architectural assumption.
 '
 ' OWNERSHIP (label in brackets in the diagram, proposed from the Work Breakdown story split):
 '   M1 = Member 1: app_user, staff_account, wallet, ledger_account, ledger_transaction, ledger_entry, fee_rule, promotion, agent_commission, audit_log, audit_log_ledger_link, app_setting
 '   M2 = Member 2 (payment module): payment, payment_state_history   (columns needed by the class diagram are defined here, Member 2 confirms)
 '   M3 = Member 3 (catalog and refund): biller, service, service_input_field, refund   (Member 3 confirms)
-'   NOT YET MERGED (Member 4 and others): notification and delivery tables, reconciliation and settlement tables, fraud or velocity data (velocity can be counted from payment.created_at)
+'   M4 = Member 4 (notifications and reconciliation, from stories US-21 to US-24): notification, notification_attempt, settlement_file, settlement_entry, reconciliation_report, reconciliation_difference. class.puml has no classes for these yet, so Member 1 and Member 4 confirm the tables and add the classes
+'   NOT YET ADDED: fraud or velocity data (velocity can be counted from payment.created_at)
 '
 ' CLASS TO TABLE MAPPING:
 '   User, Customer, Agent -> app_user (single table, user_type discriminator)   StaffAccount -> staff_account
@@ -20,7 +21,7 @@
 '   FeeRule (immutable version) -> fee_rule   FeeStrategy -> fee_rule.strategy_type and parameters
 '   Promotion -> promotion   AgentCommission -> agent_commission
 '   AuditEntry and ActorRef -> audit_log and audit_log_ledger_link   BusinessRules -> app_setting
-'   No table: Money, WalletBalance, Allocation, FeeQuote, FeeCalculator, RequestFingerprint, ports, use cases, adapters, enumerations
+'   No table: Money, WalletBalance, Allocation, FeeQuote, FeeCalculator, RequestFingerprint, ports, use cases, adapters, enumerations; admin daily totals (US-25) are computed by queries on payment, agent_commission and the ledger and need no table
 '
 ' COMPOSITE CONSTRAINTS AND INTEGRITY RULES:
 '   app_user CHECK verification_level is set only for CUSTOMER, terminal_id only for AGENT
@@ -43,13 +44,19 @@
 '   audit_log CHECK actor shape: CUSTOMER or AGENT needs actor_user_id only, STAFF needs actor_staff_id only, SYSTEM needs neither. No UPDATE or DELETE
 '   audit_log_ledger_link: at least one row per ledger_transaction at commit (deferred constraint trigger). One audit record may cover several transactions
 '   Administrative tables (fee_rule, promotion, app_setting, biller, service) get an audit_log row in the same transaction by the use case, with a CI test and an optional deferred trigger
+'   notification UNIQUE (payment_id, channel, event_type). One message per channel and event, so a duplicate TopUpNet callback cannot create a second SMS or push (US-21)
+'   notification attempt_count is at most 4 (first attempt plus 3 retries, US-23). status UNDELIVERED is set only after the retries failed. A payment state never depends on a notification status
+'   notification_attempt UNIQUE (notification_id, attempt_number)
+'   settlement_file UNIQUE (biller_id, business_date). settlement_entry UNIQUE (settlement_file_id, payment_reference). payment_reference matches payment.reference by value, with no FK, because the file can list references PayLink does not know
+'   reconciliation_report UNIQUE (settlement_file_id). One report per settlement file, created even when there are zero differences (US-24)
+'   reconciliation_difference CHECK (payment_id IS NOT NULL OR settlement_entry_id IS NOT NULL). difference_type LISTED_BUT_FAILED and COMPLETED_NOT_LISTED come from US-24, UNKNOWN_REFERENCE (listed reference with no PayLink payment) is a proposal
 '
 ' BALANCES: never stored as authoritative columns. A cached snapshot table (Phase 2, optional) must be rebuildable from ledger_entry and is not part of this design.
 ' CONCURRENCY: debits of a wallet run after SELECT FOR UPDATE on that wallet row, then the balance is summed, then the hold is posted.
 '
 ' Notation: "*" before a column = NOT NULL, no "*" = nullable. Text in parentheses is the original column comment.
 
-title PayLink - ER Diagram (revision 2, Phase 1)
+title PayLink - ER Diagram (revision 3, Phase 1)
 
 hide circle
 skinparam linetype ortho
@@ -264,6 +271,63 @@ entity "refund (M3)" as refund {
   decision_reason : varchar
 }
 
+entity "notification (M4)" as notification {
+  * id : uuid <<PK>>
+  --
+  * payment_id : uuid <<FK>>
+  * channel : varchar (SMS, PUSH or EMAIL)
+  * event_type : varchar (PAYMENT_COMPLETED or PAYMENT_FAILED)
+  * template_code : varchar (message template)
+  * body : text (rendered message, includes the failure reason for PAYMENT_FAILED)
+  * status : varchar (PENDING, SENT or UNDELIVERED)
+  * attempt_count : int (0 to 4, first attempt plus 3 retries)
+  * created_at : timestamptz
+  * updated_at : timestamptz
+}
+
+entity "notification_attempt (M4)" as notification_attempt {
+  * id : uuid <<PK>>
+  --
+  * notification_id : uuid <<FK>>
+  * attempt_number : int (1 = first attempt, 2 to 4 = retries, UNIQUE with notification_id)
+  * outcome : varchar (SENT or FAILED)
+  provider_error : varchar (nullable, set when FAILED)
+  * attempted_at : timestamptz
+}
+
+entity "settlement_file (M4)" as settlement_file {
+  * id : uuid <<PK>>
+  --
+  * biller_id : uuid <<FK>>
+  * business_date : date (UNIQUE with biller_id)
+  * file_name : varchar
+  * received_at : timestamptz
+}
+
+entity "settlement_entry (M4)" as settlement_entry {
+  * id : uuid <<PK>>
+  --
+  * settlement_file_id : uuid <<FK>>
+  * payment_reference : varchar (UNIQUE with settlement_file_id, matches payment.reference by value)
+  * amount : numeric (NUMERIC(19,2))
+}
+
+entity "reconciliation_report (M4)" as reconciliation_report {
+  * id : uuid <<PK>>
+  --
+  * settlement_file_id : uuid <<FK>> (UNIQUE, one report per settlement file)
+  * generated_at : timestamptz
+}
+
+entity "reconciliation_difference (M4)" as reconciliation_difference {
+  * id : uuid <<PK>>
+  --
+  * report_id : uuid <<FK>>
+  payment_id : uuid <<FK>> (nullable, empty when PayLink has no such payment)
+  settlement_entry_id : uuid <<FK>> (nullable, empty when the file does not list the payment)
+  * difference_type : varchar (LISTED_BUT_FAILED, COMPLETED_NOT_LISTED or UNKNOWN_REFERENCE)
+}
+
 ' ================= Relationships =================
 app_user ||--|| wallet : owns
 wallet ||--o{ ledger_account : "has available and held"
@@ -298,5 +362,13 @@ app_user |o--o{ audit_log : "acts as actor"
 staff_account |o--o{ audit_log : "acts as actor"
 audit_log ||--o{ audit_log_ledger_link : covers
 ledger_transaction ||--o{ audit_log_ledger_link : "is covered by"
+payment ||--o{ notification : "is notified by"
+notification ||--o{ notification_attempt : "is tried by"
+biller ||--o{ settlement_file : sends
+settlement_file ||--o{ settlement_entry : lists
+settlement_file ||--o| reconciliation_report : "is checked by"
+reconciliation_report ||--o{ reconciliation_difference : flags
+payment |o--o{ reconciliation_difference : "differs in"
+settlement_entry |o--o{ reconciliation_difference : "differs in"
 
 @enduml
