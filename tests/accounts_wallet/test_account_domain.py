@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from paylink.modules.accounts_wallet.domain.account import UserAccount
-
 from paylink.modules.fees_commissions.api import BusinessRules
 
 NOW = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)

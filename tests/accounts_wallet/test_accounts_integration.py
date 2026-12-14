@@ -4,6 +4,10 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import DBAPIError
+
+from paylink.modules.accounts_wallet.api import AccountNotFound, Accounts
 from paylink.modules.accounts_wallet.application.accounts_service import AccountsService
 from paylink.modules.accounts_wallet.application.register import RegisterCustomer
 from paylink.modules.accounts_wallet.domain.staff import SEED_ADMIN_ID, SEED_SUPPORT_ID
@@ -15,10 +19,6 @@ from paylink.modules.accounts_wallet.infrastructure.models import (
     WalletRow,
 )
 from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
-from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import DBAPIError
-
-from paylink.modules.accounts_wallet.api import AccountNotFound, Accounts
 from paylink.modules.fees_commissions.api import BusinessRules
 from paylink.modules.notifications.api import Contact
 from paylink.shared.db import unit_of_work

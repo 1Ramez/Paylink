@@ -22,6 +22,19 @@ Stop it with `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the d
 
 The compose file works without any configuration. To change the database credentials, copy `.env.example` to `.env` and edit it (never commit a real `.env`).
 
+## Demo accounts (auth stub)
+
+There is no login in Phase 2: send `X-User-Id` (UUID) and `X-Role` headers. The migrations seed
+two staff accounts (`src/paylink/modules/accounts_wallet/domain/staff.py`):
+
+| Role | X-User-Id |
+|------|-----------|
+| ADMIN | `11111111-1111-4111-8111-111111111111` |
+| SUPPORT | `22222222-2222-4222-8222-222222222222` |
+
+Customers register with `POST /customers` (no headers) and then use the returned `user_id` with
+`X-Role: CUSTOMER`. Agents are created by the admin with `POST /admin/agents`.
+
 ## Develop locally
 
 ```bash

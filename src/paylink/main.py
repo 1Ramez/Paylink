@@ -29,6 +29,10 @@ def register_routers(app: FastAPI) -> None:
 
     Keep one block per module so members do not edit the same lines.
     """
+    from paylink.modules.accounts_wallet.routes import routers as accounts_wallet
+
+    for router in accounts_wallet:
+        app.include_router(router)
 
 
 def create_app() -> FastAPI:

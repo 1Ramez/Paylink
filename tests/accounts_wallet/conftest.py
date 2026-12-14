@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from paylink.modules.accounts_wallet.routes.dependencies import get_clock
 
 from paylink.main import app
+from paylink.modules.accounts_wallet.routes.dependencies import get_clock
 from paylink.shared.clock import FixedClock
 from paylink.shared.db import get_session_factory
 

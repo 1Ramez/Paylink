@@ -2,6 +2,7 @@
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+
 from paylink.modules.accounts_wallet.infrastructure.models import Base
 
 
