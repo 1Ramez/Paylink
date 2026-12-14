@@ -3,8 +3,6 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
-from paylink.modules.accounts_wallet.application.topup import TopUpReferenceReused, TopUpWallet
-from paylink.modules.accounts_wallet.infrastructure.ledger import SqlLedger
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
@@ -15,8 +13,10 @@ from paylink.modules.accounts_wallet.api import (
     wallet_for,
 )
 from paylink.modules.accounts_wallet.application.register import RegisterCustomer
+from paylink.modules.accounts_wallet.application.topup import TopUpReferenceReused, TopUpWallet
 from paylink.modules.accounts_wallet.domain.audit import AuditActor
 from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
+from paylink.modules.accounts_wallet.infrastructure.ledger import SqlLedger
 from paylink.modules.accounts_wallet.infrastructure.models import (
     AuditLog,
     LedgerAccount,

@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
 from paylink.modules.accounts_wallet.domain.ledger import (
     LedgerPosting,
     UnbalancedPosting,

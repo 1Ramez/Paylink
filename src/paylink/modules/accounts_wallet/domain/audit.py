@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
+from paylink.shared.auth import Actor, Role
+
 ActorType = Literal["CUSTOMER", "AGENT", "STAFF", "SYSTEM"]
 ActionType = Literal["FINANCIAL_MOVEMENT", "ADMINISTRATIVE"]
 
@@ -38,3 +40,14 @@ class AuditActor:
     @classmethod
     def staff(cls, staff_id: UUID) -> "AuditActor":
         return cls("STAFF", staff_id=staff_id)
+
+    @classmethod
+    def from_actor(cls, actor: Actor | None) -> "AuditActor":
+        """Map the authenticated caller to an audit actor; None means the system itself."""
+        if actor is None:
+            return cls.system()
+        if actor.role == Role.CUSTOMER:
+            return cls.customer(actor.user_id)
+        if actor.role == Role.AGENT:
+            return cls.agent(actor.user_id)
+        return cls.staff(actor.user_id)

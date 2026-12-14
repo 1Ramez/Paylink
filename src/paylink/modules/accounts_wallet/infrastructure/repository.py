@@ -11,6 +11,7 @@ from paylink.modules.accounts_wallet.application.errors import (
     TerminalIdAlreadyRegistered,
 )
 from paylink.modules.accounts_wallet.domain.account import UserAccount
+from paylink.modules.accounts_wallet.infrastructure.ledger import wallet_ledger_accounts
 from paylink.modules.accounts_wallet.infrastructure.models import AppUser, StaffAccount, WalletRow
 
 _UNIQUE_ERRORS = {
@@ -38,14 +39,20 @@ class SqlAccountRepository:
         return bool(self._session.scalar(query))
 
     def add(self, account: UserAccount) -> None:
-        """Insert the user and its wallet. A savepoint turns a lost uniqueness race into 409."""
+        """Insert the user, its wallet and the wallet's two ledger accounts.
+
+        A savepoint turns a lost uniqueness race into 409 instead of breaking the transaction.
+        """
         try:
             with self._session.begin_nested():
                 self._session.add(_to_row(account))
                 self._session.flush()
+                wallet_id = uuid4()
                 self._session.add(
-                    WalletRow(id=uuid4(), user_id=account.id, created_at=account.created_at)
+                    WalletRow(id=wallet_id, user_id=account.id, created_at=account.created_at)
                 )
+                self._session.flush()
+                self._session.add_all(wallet_ledger_accounts(wallet_id))
                 self._session.flush()
         except IntegrityError as exc:
             constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)

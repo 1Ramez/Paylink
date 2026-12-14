@@ -6,11 +6,16 @@ Fakes for tests: tests/fakes/accounts.py and tests/fakes/wallet.py.
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 from paylink.modules.notifications.api import Contact
 from paylink.shared.errors import DomainError
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from paylink.shared.auth import Actor
 
 UserType = Literal["CUSTOMER", "AGENT"]
 AccountStatus = Literal["ACTIVE", "BLOCKED"]
@@ -61,6 +66,16 @@ class HoldAlreadyFinal(DomainError):
         super().__init__(
             "HOLD_ALREADY_FINAL", f"The hold for this reference is already {state}.", 409,
             {"ref": ref, "state": state},
+        )
+
+
+class HoldNotCaptured(DomainError):
+    """credit_fee_income before capture."""
+
+    def __init__(self, ref: str) -> None:
+        super().__init__(
+            "HOLD_NOT_CAPTURED", "The hold for this reference is not captured yet.", 409,
+            {"ref": ref},
         )
 
 
@@ -121,9 +136,41 @@ class Wallet(Protocol):
         ...
 
     def credit_fee_income(self, ref: str, fee: Decimal) -> None:
-        """After capture: record PayLink's fee for this payment as fee income. 0.00 does nothing."""
+        """After capture: record PayLink's fee for this payment as fee income. 0.00 does nothing.
+
+        Raise HoldNotFound for an unknown ref, HoldNotCaptured before capture.
+        """
         ...
 
     def credit_commission(self, agent_id: UUID, ref: str, amount: Decimal) -> None:
         """After capture of an agent payment: credit the agent's commission (FR-17)."""
         ...
+
+
+def wallet_for(session: "Session", actor: "Actor | None" = None) -> Wallet:
+    """The real Wallet, working in the caller's session (its unit of work).
+
+    actor is who causes the money movement, for the audit record (None = the system).
+    """
+    from paylink.modules.accounts_wallet.application.wallet import LedgerWallet
+    from paylink.modules.accounts_wallet.domain.audit import AuditActor
+    from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
+    from paylink.modules.accounts_wallet.infrastructure.ledger import SqlLedger
+
+    return LedgerWallet(
+        SqlLedger(session), DatabaseAuditLogger(session), AuditActor.from_actor(actor)
+    )
+
+
+def accounts_for(session: "Session") -> Accounts:
+    """The real Accounts, working in the caller's session."""
+    from paylink.modules.accounts_wallet.application.accounts_service import AccountsService
+    from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
+    from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
+    from paylink.modules.fees_commissions.api import default_rules_provider
+    from paylink.shared.clock import SystemClock
+
+    return AccountsService(
+        SqlAccountRepository(session), default_rules_provider(), SystemClock(),
+        DatabaseAuditLogger(session),
+    )

@@ -3,7 +3,12 @@ from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
-from paylink.modules.accounts_wallet.api import HoldAlreadyFinal, HoldNotFound, InsufficientFunds
+from paylink.modules.accounts_wallet.api import (
+    HoldAlreadyFinal,
+    HoldNotCaptured,
+    HoldNotFound,
+    InsufficientFunds,
+)
 from paylink.shared.money import to_money
 
 ZERO = Decimal("0.00")
@@ -68,8 +73,10 @@ class FakeWallet:
     def credit_fee_income(self, ref: str, fee: Decimal) -> None:
         self.calls.append(("credit_fee_income", ref, fee))
         hold = self.holds.get(ref)
-        if hold is None or hold.state != "CAPTURED":
+        if hold is None:
             raise HoldNotFound(ref)
+        if hold.state != "CAPTURED":
+            raise HoldNotCaptured(ref)
         self.fee_income.setdefault(ref, to_money(fee))
 
     def credit_commission(self, agent_id: UUID, ref: str, amount: Decimal) -> None:
