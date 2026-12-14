@@ -9,7 +9,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY alembic.ini .
+COPY migrations ./migrations
 COPY src ./src
 
 EXPOSE 8000
-CMD ["uvicorn", "paylink.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Apply every module's migrations (all Alembic branches), then start the API.
+CMD ["sh", "-c", "alembic upgrade heads && exec uvicorn paylink.main:app --host 0.0.0.0 --port 8000"]
