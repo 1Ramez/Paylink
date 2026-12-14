@@ -1,3 +1,4 @@
+from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI
@@ -12,11 +13,11 @@ def make_client() -> TestClient:
     install_error_handlers(app)
 
     @app.get("/me")
-    def me(actor: Actor = Depends(get_actor)):
+    def me(actor: Annotated[Actor, Depends(get_actor)]):
         return {"user_id": str(actor.user_id), "role": actor.role.value}
 
     @app.get("/admin-only")
-    def admin_only(actor: Actor = Depends(require_role(Role.ADMIN))):
+    def admin_only(actor: Annotated[Actor, Depends(require_role(Role.ADMIN))]):
         return {"role": actor.role.value}
 
     return TestClient(app)

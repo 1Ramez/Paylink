@@ -32,6 +32,27 @@ ruff check .
 pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70
 ```
 
+### Integration tests against a local PostgreSQL
+
+Tests marked `integration` are skipped unless `TEST_DATABASE_URL` points at an empty test
+database. The test session runs `alembic upgrade heads` on it first.
+
+```bash
+docker compose up -d db                                    # or any local PostgreSQL 16
+docker compose exec db createdb -U paylink paylink_test
+export TEST_DATABASE_URL=postgresql://paylink:paylink@localhost:5432/paylink_test
+# Windows (PowerShell): $env:TEST_DATABASE_URL="postgresql://paylink:paylink@localhost:5432/paylink_test"
+pytest -m integration
+```
+
+The `db` service does not publish port 5432 by default; to reach it from your machine add
+`ports: ["5432:5432"]` to it in a `docker-compose.override.yml` (not committed).
+
+### Database migrations
+
+Each module has its own Alembic branch. `alembic upgrade heads` applies all of them (the app
+container runs it on start). See `docs/api-conventions.md` for how to add a migration.
+
 ## CI
 
 The workflow `.github/workflows/ci.yml` has one job, `build-test`. It runs on every push and pull request and does the following:
@@ -47,7 +68,9 @@ The workflow `.github/workflows/ci.yml` has one job, `build-test`. It runs on ev
 .github/
   workflows/ci.yml            CI pipeline (job: build-test)
   pull_request_template.md
+alembic.ini, migrations/      Alembic (one branch per module, versions in each module)
 docs/
+  api-conventions.md          error shape, auth headers, status codes, migrations
   requirements.md             problem summary, stakeholders, priorities
   user-stories.md             25 user stories
   non-functional-requirements.md
@@ -56,8 +79,9 @@ docs/
   prompt-log.md               AI prompt log
   design/                     PlantUML sources (use case, class, sequences, state, ER)
 src/paylink/
-  main.py                     FastAPI app with GET /health
+  main.py                     FastAPI app, OpenAPI tags, register_routers()
   config.py                   settings from environment variables
+  shared/                     db (unit of work), errors, auth stub, money, clock
   modules/                    one package per module (accounts_wallet, biller_catalog,
                               payment_processing, biller_integration, fees_commissions,
                               notifications, fraud_checks, reconciliation)
