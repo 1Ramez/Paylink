@@ -21,6 +21,8 @@ jobs:
           --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://paylink:paylink@localhost:5432/paylink_test
+      # Temporary until M2/M3 add the payment and biller revisions referenced by these branches.
+      PAYLINK_DEFERRED_MIGRATION_BRANCHES: notifications,reconciliation
     steps:
       - uses: actions/checkout@v4   # 1. get the code
       - uses: actions/setup-python@v5   # 2. Python 3.12 with pip cache

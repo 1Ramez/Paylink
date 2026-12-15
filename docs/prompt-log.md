@@ -60,6 +60,7 @@ Rules:
 | M4-06 | 2026-12-14 | Member 4 | Phase 2 Step 1 (contracts, Observer event bus and fakes) | Claude Sonnet 5.5 | Structured prompt defining event dataclasses, module Protocols, test fakes, in-process publish/subscribe behavior and tests. Full text: M4-06 below. | Added payment and settlement event types, an in-process Observer bus, the Notifications and Reconciliation public Protocols, test fakes, and event/bus/interface tests. Tests confirmed frozen events, exact Decimal amounts, subscription behavior, handler-failure isolation, and fake conformance. | Accepted: the Step 1 contracts, bus and fakes are implemented; `pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70` passed (16 tests; 100% measured module coverage), and `ruff check .` passed. |
 | M4-07 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Notifications and Reconciliation persistence) | Claude Sonnet 5.5 | Structured prompt defining the SQLAlchemy 2 models, PostgreSQL columns and constraints, per-module Alembic revisions, and migration requirements. Full text: M4-07 below. | Requested typed ORM models and one upgrade/downgrade migration per module for notification delivery and settlement reconciliation data. | Integration needed a follow-up after M1 merged the shared Alembic framework: the models and revisions were adjusted to use each module's metadata and branch base (see M4-08). The PostgreSQL migration execution remains pending the M2/M3 payment and biller tables. |
 | M4-08 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Alembic integration) | Copilot Chat, GPT-6 Luna | "fix the integration problem" — align the Notifications and Reconciliation models and revisions with M1's merged per-module Alembic setup. | Gave each module its own declarative metadata, connected its first migration to the existing branch base, removed duplicate branch labels, and updated metadata tests to use each module's Base. | Fixed: the original shared `paylink.db.Base` and root revisions did not match M1's per-module metadata and revision branches. Verified with `pytest tests\notifications\test_models.py tests\reconciliation\test_models.py tests\test_migrations.py -m "not integration"` (10 passed), `alembic heads` (eight module heads), and Ruff (passed). PostgreSQL upgrade remains unverified until M2/M3 create the referenced payment and biller tables. |
+| M4-09 | 2026-12-15 | Member 4 | Phase 2 Step 2 (temporary CI integration workaround) | Copilot Chat, GPT-6 Luna | User reported the `build-test` checks failed and selected a temporary workaround while M2/M3's referenced table migrations are pending. Full text: M4-09 below. | Kept PostgreSQL-backed integration tests enabled for available module branches while deferring only the Notifications and Reconciliation Alembic branches in CI. | Temporary: CI had been applying all migration heads, but `settlement_file` references the not-yet-created `biller.id` and notification references the not-yet-created `payment.id`. The CI workflow now identifies the two deferred branches explicitly; remove the setting and restore full-head migration testing after M2/M3 migrations land. |
 
 
 ## Full prompts (Member 1)
@@ -1117,6 +1118,19 @@ CONSTRAINTS
 OUTPUT FORMAT
 A tree, then each file in its own code block with its path as the heading, then the exact commands to
 run the tests.
+```
+
+</details>
+
+<details>
+<summary>M4-09: Temporary CI workaround for pending cross-module migrations</summary>
+
+```
+The build-test checks fail because the Notifications and Reconciliation migrations reference
+payment.id and biller.id before the migrations that create those tables exist. Keep the PostgreSQL
+integration tests running for the other modules, but temporarily defer only the Notifications and
+Reconciliation migration branches in CI. Make the workaround explicit and easy to remove when M2/M3
+add their table revisions; do not create placeholder payment or biller tables.
 ```
 
 </details>
