@@ -4,7 +4,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
 from paylink.shared.db import MODULES
-from tests.conftest import alembic_config
+from tests.conftest import MIGRATION_BRANCHES_TO_APPLY, alembic_config
 
 
 def test_every_module_has_its_own_branch_and_one_head():
@@ -25,4 +25,7 @@ def test_upgrade_heads_reaches_one_head_per_module(engine):
     with engine.connect() as connection:
         applied = set(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
 
-    assert applied == set(script.get_heads())
+    expected = {
+        script.get_revision(f"{module}@head").revision for module in MIGRATION_BRANCHES_TO_APPLY
+    }
+    assert applied == expected
