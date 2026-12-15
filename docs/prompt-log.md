@@ -57,6 +57,9 @@ Rules:
 | M4-03 | 2026-11-25 | Member 4 | DevOps (CI pipeline) | Claude Sonnet 5.5 | Structured prompt asking for `.github/workflows/ci.yml` with one job named exactly `build-test` (checkout, Python 3.12 with pip cache, install, `ruff check .`, pytest with coverage, `docker build`), under 40 lines, plus where to see runs, what to do on failure, and a note on a 70% coverage threshold. Full text: M4-03 below. | A 22-line workflow with a comment per step, pinned `actions/checkout@v4` and `actions/setup-python@v5`, where to see runs, a failure table, and how to add `--cov-fail-under=70` later (not implemented). It said it was unsure whether those action versions are the newest majors. | Accepted: the file was used unchanged; the first run on `feat/ci` passed green in 37 seconds and the job is named `build-test`, so it can be required on `main`. The uncertain action versions worked, and I can bump them later if newer majors exist. |
 | M4-04 | 2026-11-25 | Member 4 | Requirements (user stories and NFRs) | Claude Sonnet 5.5 | Structured prompt (business-analyst role): write exactly 5 user stories (US-21 to US-25) for FR-22, FR-23, FR-26 and FR-28 with Given/When/Then acceptance criteria, plus 2 measurable NFRs (testability with 70% line coverage, deployability with `docker compose up`), and list ambiguities instead of guessing. The output format asked for the stories, then an NFR table, then the ambiguities. Full text: M4-04 below. | One markdown document with 5 stories (US-21 to US-25, 2 to 3 criteria each, using the exact payment state names), an NFR table (70% line coverage on `src/paylink/modules/` measured with pytest-cov in CI; stack healthy within 5 minutes on a first run and 60 seconds on a re-run, measured with `docker compose up -d --build --wait`), and 7 ambiguities. | Fixed: the answer followed my prompt's output format, but I needed the stories and the NFRs as separate files so teammates can add their own sections without merge conflicts, and my prompt did not ask for that. I improved the prompt by adding the file split (see M4-05). The deployability limits (5 minutes and 60 seconds) were the AI's proposal and still have to be replaced with times I measure. |
 | M4-05 | 2026-11-25 | Member 4 | Requirements (file structure) | Claude Sonnet 5.5 | Follow-up prompts: "can you give me the stories and nfr as seperated markdowns", then "make them as the main file not member4 file, and tell me where to place them in the folders structure". | The content was split into two team-wide files without member names: `docs/user-stories.md` (stories under the module heading "Notifications, reconciliation and admin totals", plus ambiguities 1 to 6) and `docs/non-functional-requirements.md` (the NFR table plus notes). The NFR IDs were changed to `NFR-TEST-01` and `NFR-DEPLOY-01` so they cannot clash with teammates' IDs. | Accepted: the stories, acceptance criteria and NFR numbers are unchanged from M4-04; only the file structure and IDs changed, and both files go in `docs/` next to `requirements.md`. |
+| M4-06 | 2026-12-14 | Member 4 | Phase 2 Step 1 (contracts, Observer event bus and fakes) | Claude Sonnet 5.5 | Structured prompt defining event dataclasses, module Protocols, test fakes, in-process publish/subscribe behavior and tests. Full text: M4-06 below. | Added payment and settlement event types, an in-process Observer bus, the Notifications and Reconciliation public Protocols, test fakes, and event/bus/interface tests. Tests confirmed frozen events, exact Decimal amounts, subscription behavior, handler-failure isolation, and fake conformance. | Accepted: the Step 1 contracts, bus and fakes are implemented; `pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70` passed (16 tests; 100% measured module coverage), and `ruff check .` passed. |
+| M4-07 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Notifications and Reconciliation persistence) | Claude Sonnet 5.5 | Structured prompt defining the SQLAlchemy 2 models, PostgreSQL columns and constraints, per-module Alembic revisions, and migration requirements. Full text: M4-07 below. | Requested typed ORM models and one upgrade/downgrade migration per module for notification delivery and settlement reconciliation data. | Integration needed a follow-up after M1 merged the shared Alembic framework: the models and revisions were adjusted to use each module's metadata and branch base (see M4-08). The PostgreSQL migration execution remains pending the M2/M3 payment and biller tables. |
+| M4-08 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Alembic integration) | Copilot Chat, GPT-6 Luna | "fix the integration problem" — align the Notifications and Reconciliation models and revisions with M1's merged per-module Alembic setup. | Gave each module its own declarative metadata, connected its first migration to the existing branch base, removed duplicate branch labels, and updated metadata tests to use each module's Base. | Fixed: the original shared `paylink.db.Base` and root revisions did not match M1's per-module metadata and revision branches. Verified with `pytest tests\notifications\test_models.py tests\reconciliation\test_models.py tests\test_migrations.py -m "not integration"` (10 passed), `alembic heads` (eight module heads), and Ruff (passed). PostgreSQL upgrade remains unverified until M2/M3 create the referenced payment and biller tables. |
 
 
 ## Full prompts (Member 1)
@@ -1009,6 +1012,111 @@ CONSTRAINTS
 OUTPUT FORMAT
 Markdown: the 5 stories, then a table for the 2 NFRs (ID, quality, requirement with number, how measured), then a
 short list of ambiguities.
+```
+
+</details>
+
+<details>
+<summary>M4-07: Phase 2 Step 2 (Notifications and Reconciliation persistence)</summary>
+
+```
+ROLE
+You are a senior backend engineer who knows SQLAlchemy 2 and Alembic.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI,
+  SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/
+  (presentation), application/ and domain/ (business logic), infrastructure/ (data access) and an
+  api.py public interface. Notifications and Reconciliation are event-driven: Payment Processing
+  publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add
+  other patterns.
+- All money uses exact Decimal, never float.
+- Each bounded context owns its tables and has its own Alembic branch label (notifications,
+  reconciliation).
+- Tables to create (PostgreSQL types, NUMERIC(19,2) for money, TIMESTAMPTZ for times, UUID primary
+  keys):
+  notification: id, payment_id (FK payment.id), channel (SMS, PUSH or EMAIL), event_type
+  (PAYMENT_COMPLETED or PAYMENT_FAILED), template_code, body text, status (PENDING, SENT or
+  UNDELIVERED), attempt_count int (0 to 4), created_at, updated_at. UNIQUE (payment_id, channel,
+  event_type).
+  notification_attempt: id, notification_id (FK notification.id), attempt_number (1 = first attempt,
+  2 to 4 = retries), outcome (SENT or FAILED), provider_error nullable, attempted_at. UNIQUE
+  (notification_id, attempt_number).
+  settlement_file: id, biller_id (FK biller.id), business_date date, file_name, received_at. UNIQUE
+  (biller_id, business_date).
+  settlement_entry: id, settlement_file_id (FK settlement_file.id), payment_reference, amount
+  NUMERIC(19,2). UNIQUE (settlement_file_id, payment_reference). No FK to payment (the file may list
+  unknown references).
+  reconciliation_report: id, settlement_file_id (FK settlement_file.id, UNIQUE), generated_at.
+  reconciliation_difference: id, report_id (FK reconciliation_report.id), payment_id nullable
+  (FK payment.id), settlement_entry_id nullable (FK settlement_entry.id), difference_type
+  (LISTED_BUT_FAILED, COMPLETED_NOT_LISTED or UNKNOWN_REFERENCE). CHECK that payment_id or
+  settlement_entry_id is not null.
+
+TASK
+Write the SQLAlchemy 2 models (typed Mapped columns) in
+modules/notifications/infrastructure/models.py and
+modules/reconciliation/infrastructure/models.py, and one Alembic revision per module with upgrade
+and downgrade.
+
+CONSTRAINTS
+- The payment, biller tables belong to other members: reference them by name only, do not define
+  them.
+- Use CHECK and UNIQUE constraints exactly as listed. No data migrations.
+- If anything is unclear, list it as a question at the end instead of guessing.
+
+OUTPUT FORMAT
+Each file in its own code block with its path as the heading, then the commands to apply and revert
+the migration
+```
+
+</details>
+
+<details>
+<summary>M4-06: Phase 2 Step 1 (contracts, Observer event bus and fakes)</summary>
+
+```
+ROLE
+You are a senior Python backend engineer.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI,
+  SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/
+  (presentation), application/ and domain/ (business logic), infrastructure/ (data access) and an
+  api.py public interface. Notifications and Reconciliation are event-driven: Payment Processing
+  publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add
+  other patterns.
+- All money uses exact Decimal, never float.
+- I own Notifications and Reconciliation. M1 owns Accounts and Wallet, M2 owns Payment Processing,
+  M3 owns the mock billers. I must work without them, using fakes.
+- Events (frozen dataclasses): PaymentCompleted(payment_id, reference, payer_id, biller_code,
+  amount: Decimal, occurred_at), PaymentFailed(same fields + reason), PaymentUnknown(same fields as
+  PaymentCompleted), SettlementFileReceived(biller_code, business_date, file_path).
+- Interfaces (typing.Protocol): EventPublisher.publish(event); EventBus.subscribe(event_type,
+  handler); PaymentQuery.payments_for_day(biller_code, date) ->
+  list[PaymentView(reference, state, amount)]; Accounts.get_contact(user_id) ->
+  Contact(phone, push_token).
+
+TASK
+1. src/paylink/events/events.py with the events above and src/paylink/events/bus.py with
+   InProcessEventBus: the Observer pattern (subscribe and publish). A handler that raises must not
+   stop the other handlers and must not raise to the publisher; log the error.
+2. api.py Protocols in modules/notifications and modules/reconciliation, using the interfaces above.
+3. tests/fakes/: FakePaymentQuery, FakeAccounts, FakeEventPublisher (records published events).
+4. pytest tests for the bus: all subscribers are called, a failing handler does not stop the others,
+   an event with no subscribers is fine.
+
+CONSTRAINTS
+- Standard library and pytest only. No database yet. Type hints everywhere. Small files.
+- Do not add any pattern other than Observer.
+
+OUTPUT FORMAT
+A tree, then each file in its own code block with its path as the heading, then the exact commands to
+run the tests.
 ```
 
 </details>
