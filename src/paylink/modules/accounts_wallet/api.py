@@ -181,9 +181,9 @@ def wallet_for(session: "Session", actor: "Actor | None" = None) -> Wallet:
     from paylink.modules.accounts_wallet.infrastructure.commissions import SqlCommissionBook
     from paylink.modules.accounts_wallet.infrastructure.ledger import SqlLedger
     from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
-    from paylink.modules.fees_commissions.api import default_rules_provider
+    from paylink.modules.fees_commissions.api import rules_for
 
-    rules = default_rules_provider()
+    rules = rules_for(session)
     return LedgerWallet(
         SqlLedger(session), DatabaseAuditLogger(session), AuditActor.from_actor(actor),
         accounts=SqlAccountRepository(session), commissions=SqlCommissionBook(session),
@@ -196,10 +196,10 @@ def accounts_for(session: "Session") -> Accounts:
     from paylink.modules.accounts_wallet.application.accounts_service import AccountsService
     from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
     from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
-    from paylink.modules.fees_commissions.api import default_rules_provider
+    from paylink.modules.fees_commissions.api import rules_for
     from paylink.shared.clock import SystemClock
 
     return AccountsService(
-        SqlAccountRepository(session), default_rules_provider(), SystemClock(),
+        SqlAccountRepository(session), rules_for(session), SystemClock(),
         DatabaseAuditLogger(session),
     )

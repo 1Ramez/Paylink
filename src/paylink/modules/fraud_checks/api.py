@@ -53,9 +53,9 @@ class PaymentActivity(Protocol):
 def fraud_service_for(session, activity: PaymentActivity) -> FraudService:
     """The real chain with M1's Accounts and rules in the caller's session."""
     from paylink.modules.accounts_wallet.api import accounts_for
-    from paylink.modules.fees_commissions.api import default_rules_provider
+    from paylink.modules.fees_commissions.api import rules_for
     from paylink.modules.fraud_checks.application.chain import default_chain
     from paylink.shared.clock import SystemClock
 
-    return default_chain(accounts_for(session), activity, default_rules_provider(),
+    return default_chain(accounts_for(session), activity, rules_for(session),
                          SystemClock())

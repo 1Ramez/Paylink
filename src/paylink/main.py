@@ -25,6 +25,7 @@ def register_routers(app: FastAPI) -> None:
 
         from paylink.modules.accounts_wallet.routes import routers as accounts_wallet
     from paylink.modules.biller_catalog.routes import routers as biller_catalog
+    from paylink.modules.fees_commissions.routes import routers as fees_commissions
     from paylink.modules.biller_integration.routes import routers as biller_integration
         for router in accounts_wallet:
             app.include_router(router)
@@ -34,11 +35,14 @@ def register_routers(app: FastAPI) -> None:
     from paylink.modules.accounts_wallet.routes import routers as accounts_wallet
     from paylink.modules.biller_catalog.routes import routers as biller_catalog
     from paylink.modules.biller_integration.routes import routers as biller_integration
+    from paylink.modules.fees_commissions.routes import routers as fees_commissions
     from paylink.modules.notifications.routes import routers as notifications
     from paylink.modules.payment_processing.routes import routers as payment_processing
     from paylink.modules.reconciliation.routes import routers as reconciliation
 
     for router in accounts_wallet:
+        app.include_router(router)
+    for router in fees_commissions:
         app.include_router(router)
     for router in biller_catalog:
         app.include_router(router)
