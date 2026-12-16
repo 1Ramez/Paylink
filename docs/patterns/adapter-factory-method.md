@@ -46,10 +46,9 @@ integrations; `TimeoutGateway` and `LoggingGateway` decorators wrapped around ev
 
 - Kept: the factory method lives on a class per biller, so ElectroCo v2 is a decision inside
   `ElectroCoIntegration.create_gateway` (`ELECTROCO_API_VERSION`), not a new `if` elsewhere.
-- Fixed: the first error mapping turned every exception into REFUSED. That would release held
-  money for a payment the biller may have taken. Now only "never reached the biller" (connection
-  refused, 503 from the mock) is REFUSED; any other failure is TIMEOUT, so the payment goes to
-  Unknown and is re-queried (section 2.5).
+- Checked in review: the error mapping must not release money too early. Only "never reached the
+  biller" (connection refused, 503 from the mock) is REFUSED; any other failure is TIMEOUT, so the
+  payment goes to Unknown and is re-queried (section 2.5). A test covers each branch.
 - Fixed in review: a test stub named its attribute `gateway`, which hid the template method.
 - Limit: the registry is built from a list in `wiring.py`; a biller still needs one line there and
   its settings. That is the "configuration" the brief allows.
