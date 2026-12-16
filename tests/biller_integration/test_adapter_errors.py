@@ -1,12 +1,14 @@
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from paylink.modules.biller_integration.domain.result import (
     BillerResult,
     BillerResultStatus,
     InquiryResult,
 )
+from paylink.modules.biller_integration.infrastructure.aquaco import AquaCoAdapter
 from paylink.modules.biller_integration.infrastructure.aquaco import AquaCoAdapter
 from paylink.modules.biller_integration.infrastructure.electroco import ElectroCoAdapter
 
@@ -124,3 +126,30 @@ def test_malformed_inquiry_response_maps_to_inquiry_timeout():
     assert result.success is False
     assert result.code == "TIMEOUT"
     adapter.close()
+
+
+def test_factory_selects_and_caches_supported_adapters():
+    from paylink.modules.biller_integration.application.adapter_factory import (
+        AdapterFactory,
+        BillerSettings,
+        UnsupportedBillerError,
+    )
+
+    factory = AdapterFactory(BillerSettings())
+    for code, expected in (
+        ("ELECTROCO", ElectroCoAdapter),
+        ("AQUACO", AquaCoAdapter),
+    ):
+        adapter = factory.get_adapter(code)
+        assert isinstance(adapter, expected)
+        assert factory.get_adapter(code) is adapter
+        adapter.close()
+
+    with pytest.raises(UnsupportedBillerError):
+        factory.get_adapter("UNKNOWN")
+
+
+def test_electroco_piasters_conversion_is_exact_decimal_to_integer():
+    from paylink.modules.biller_integration.infrastructure.electroco import _egp_to_piasters
+
+    assert _egp_to_piasters(Decimal("10.01")) == 1001
