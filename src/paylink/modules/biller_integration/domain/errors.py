@@ -30,4 +30,4 @@ class BillNotFound(DomainError):
 
 class InvalidCallback(DomainError):
     def __init__(self, message: str) -> None:
-        super().__init__("INVALID_CALLBACK", message, 400)
+        super().__init__("INVALID_CALLBACK", message, 401)

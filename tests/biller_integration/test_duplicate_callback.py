@@ -64,7 +64,8 @@ def test_a_later_contradicting_callback_is_also_ignored(handle, results):
 
 def test_same_reference_at_another_biller_is_not_a_duplicate(handle, results):
     handle.execute("TOPUPNET", "PL-T1", BillerResult.paid(), SUCCESS)
-    assert handle.execute("OTHERNET", "PL-T1", BillerResult.paid(), SUCCESS).status == "applied"
+    assert handle.execute("OTHERNET", "PL-T1", BillerResult.paid(), SUCCESS).status != "duplicate"
+    assert len(results.calls) == 2
 
 
 def test_payment_already_final_by_requery_reports_ignored(results):

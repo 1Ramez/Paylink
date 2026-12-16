@@ -94,8 +94,8 @@ def test_two_concurrent_identical_callbacks_store_one(engine):
     """Committed sessions on two threads: the unique key lets exactly one through."""
     from sqlalchemy.orm import sessionmaker
 
-    from paylink.shared.db import unit_of_work
     from paylink.modules.biller_integration.api import BillerResult
+    from paylink.shared.db import unit_of_work
 
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     reference = f"PL-CB-RACE-{time.time_ns()}"
