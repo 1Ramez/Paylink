@@ -66,6 +66,8 @@ Rules:
 | M4-11 | 2026-12-16 | Member 4 | Phase 2 Step 3 (notification delivery implementation, TDD green phase) | Copilot Chat (model not recorded) | Senior Python engineer prompt asking to implement the supplied tests/stubs using Observer for subscription and Command for sending/retrying, without changing tests. Full text: M4-11 below. | Implemented `NotificationListener`, `SendNotificationCommand`, provider-error handling, retry scheduling, and duplicate-event suppression; the fake provider failure now uses the explicit `ChannelProviderError` type. | Accepted: the eight focused notification tests pass; the full suite passed (107 passed, 62 skipped), Ruff passed, and an event-bus smoke check confirmed delivery to both channels. |
 | M4-12 | 2026-12-16 | Member 4 | Phase 2 Step 4 (providers, templates, Observer wiring, Command, status endpoint) | Copilot Chat (model not recorded) | Structured implementation prompt specifying the SQLAlchemy repository, SMS/push mocks and environment modes, English templates, notification status endpoint, and event-bus registration. Full text: M4-12 below. | Added the SQL repository with duplicate suppression and attempt-error persistence, mock providers, English message templates, authenticated status route, Observer registration function, and focused tests. | Verified locally: `pytest` passed (117 passed, 62 skipped), Ruff passed, and the endpoint appears in OpenAPI. The prompt did not define endpoint authorization; after clarification, CUSTOMER access is scoped to the caller's payment and SUPPORT can inspect any payment. The route assumes the external payment table has `reference` and `payer_id`; confirm those columns with M2. |
 | M4-13 | 2026-12-16 | Member 4 | Phase 2 Step 5 (Reconciliation, Template Method and nightly job) | Copilot Chat, model not recorded | Structured prompt requesting tests first, CSV reconciliation, nightly scheduling and report/run endpoints. Full text: M4-13 below. Follow-ups: "what is the amount mismatch ?", "what do you think is the best solution here ?", and "okay do that". | Added tests and a Template Method settlement reconciler, SQLAlchemy report repository, nightly job, and ADMIN/SUPPORT routes. The follow-up decision made amount mismatches reportable as `AMOUNT_MISMATCH`, with exact PayLink and settlement amounts stored and returned. | Accepted with clarifications: added `payment_id` to `PaymentView`, used `biller.code`, validated `paid_at`, and injected the file-path resolver. Amount mismatches now add a report difference rather than aborting the run; migration `reconciliation_0002` adds the type and PayLink amount column. Full suite: 113 passed, 62 skipped; Ruff passed; PostgreSQL migration execution remains unverified. Non-completed/non-failed payment states still fail fast pending agreement with M2. |
+| M4-14 | 2026-12-16 | Member 4 | Phase 2 Step 6 (event-broker architecture decision) | Copilot Chat, model not recorded | Structured architecture-decision prompt comparing RabbitMQ, Redis Streams and the in-process bus across durability, acknowledgements/retries, dead letters, Compose operations, Python client maturity and two-consumer fit; requested Context, Options, Decision and Consequences, with uncertainties stated. Full text: M4-14 below. | Created `docs/adr/0001-event-driven-broker.md`, comparing all three options and recommending RabbitMQ for broker-enabled deployments while retaining the in-process bus for local use and tests. | Used as the basis for the Step 6 implementation. The ADR remains Proposed; live broker behavior and Python 3.12 deployment compatibility have not been verified. |
+| M4-15 | 2026-12-16 | Member 4 | Phase 2 Step 6 (RabbitMQ bus and workers) | Copilot Chat, model not recorded | Structured implementation prompt requesting a broker-backed event bus, JSON event serialization, durable consumer queues, manual ack, retry/DLQ handling, separate worker entrypoints, settings, and fake-channel tests. Full text: M4-15 below. The ADR recommendation resolved the broker choice to RabbitMQ. | Added Pika-backed `BrokerEventBus`, factory/settings, Notifications and Reconciliation worker entrypoints, Reconciliation event wiring, and focused tests. | Implemented and locally verified: full suite 145 passed, 62 skipped; Ruff, compileall and worker imports passed. Retries are three after the initial attempt, then DLQ. Live RabbitMQ testing is pending; M2 still needs to wire the publisher and expose `payment_query_for_worker()`, and notification provider retries use in-memory timers. |
 
 
 ## Full prompts (Member 1)
@@ -1317,4 +1319,87 @@ Each file in its own code block with its path as the heading, then curl commands
 ```
 
 
+</details>
+
+<details>
+<summary>M4-14: Phase 2 Step 6 (event-broker architecture decision)</summary>
+
+```text
+ROLE
+You are a software architect writing an architecture decision record.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.
+- All money uses exact Decimal, never float.
+- Two consumers (Notifications, Reconciliation) must receive events from the app. A payment must complete even when
+  the SMS provider or a consumer is down. Consumers must tolerate duplicate events. Everything runs in Docker
+  Compose on one machine.
+- Options to compare: RabbitMQ, Redis Streams, and keeping the in-process bus.
+
+TASK
+Write an ADR with: Context, Options (at least these 3, each with pros and cons), Decision, Consequences. Compare on:
+durability, acknowledgements and retries, dead-letter handling, operations effort in Compose, Python client
+maturity, and fit with two consumers. Recommend one and say what would make you change the decision.
+
+CONSTRAINTS
+- Maximum one page. Plain words. Do not invent benchmark numbers.
+- Say clearly where you are unsure.
+
+OUTPUT FORMAT
+Markdown for docs/adr/000X-event-driven-broker.md.
+```
+
+Result: the ADR recommends RabbitMQ for broker-enabled deployments and retains the in-process bus for tests and local
+development. It describes operational costs and open questions without inventing performance figures.
+</details>
+
+<details>
+<summary>M4-15: Phase 2 Step 6 (RabbitMQ bus and workers)</summary>
+
+```text
+ROLE
+You are a senior Python backend engineer.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.
+- All money uses exact Decimal, never float.
+- An EventPublisher/EventBus interface and an InProcessEventBus already exist. Events: PaymentCompleted,
+  PaymentFailed, PaymentUnknown, SettlementFileReceived (frozen dataclasses).
+- Broker chosen in the ADR: [RABBITMQ OR REDIS STREAMS]. Notifications and Reconciliation become worker processes
+  that run the same code base in separate containers.
+
+TASK
+1. BrokerEventBus implementing the same interface: JSON serialisation of events (Decimal as string), a topic
+   exchange or stream per event type, durable queues notifications and reconciliation.
+2. Consumers: manual acknowledgement, 3 retries then a dead-letter queue. Consumers are idempotent because the
+   database has UNIQUE constraints; a duplicate event is acknowledged and ignored.
+3. Worker entry points: python -m paylink.workers.notifications and
+   python -m paylink.workers.reconciliation.
+4. Settings: EVENT_BUS=inprocess|broker (default inprocess) and BROKER_URL.
+5. Tests: a serialisation round-trip for every event, and consumer behaviour with a fake channel (ack on success,
+   retry on error, dead-letter after 3 failures). Skip any test that needs a real broker unless the broker is
+   available.
+
+CONSTRAINTS
+- Do not change the Observer interface that other modules already use.
+- No pattern other than Observer. State your assumptions and any library you add.
+
+OUTPUT FORMAT
+Each file in its own code block with its path as the heading, then how to run a worker locally.
+```
+
+Result: RabbitMQ was selected based on the ADR recommendation. The implementation adds Pika, a broker bus, worker
+entrypoints, queue retries and DLQs, and fake-channel tests. Retry behavior is three retries after the initial
+delivery. Live RabbitMQ testing remains pending; Payment Processing producer wiring and M2's worker-safe
+`PaymentQuery` factory are not yet available.
 </details>
