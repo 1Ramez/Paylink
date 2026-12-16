@@ -92,6 +92,13 @@ def test_disabled_service_cannot_be_inquired():
         inquire(catalog=catalog).execute(ELECTROCO_SERVICE_ID, {"meter_number": "12345678"})
 
 
+def _returning(value):
+    def dependency():
+        return value
+
+    return dependency
+
+
 # ---------------- endpoint ----------------
 
 @pytest.mark.integration
@@ -135,7 +142,8 @@ class TestInquiryEndpoint:
 
         for error, status in [(BillNotFound("ELECTROCO", "E404", "no bill"), 404),
                               (BillerUnavailable("ELECTROCO"), 503)]:
-            app.dependency_overrides[get_billers] = lambda e=error: Failing(e)
+            failing = Failing(error)  # no default argument: FastAPI deep-copies those
+            app.dependency_overrides[get_billers] = _returning(failing)
             response = client.post("/inquiries", headers=self.HEADERS, json={
                 "service_id": str(ELECTROCO_SERVICE_ID),
                 "input_values": {"meter_number": "12345678"},
