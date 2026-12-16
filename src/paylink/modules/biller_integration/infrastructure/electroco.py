@@ -1,4 +1,5 @@
-"""ElectroCo API v1 adapter: REST JSON, amounts in pounds, confirmed at once."""
+"""ElectroCo integration. API v1 adapter here (REST JSON, pounds, confirmed at once); the
+v2 adapter of the change request is in electroco_v2.py, chosen by ELECTROCO_API_VERSION."""
 from decimal import Decimal
 
 import httpx
@@ -10,6 +11,7 @@ from paylink.modules.biller_integration.application.gateway import (
 )
 from paylink.modules.biller_integration.domain.errors import BillNotFound
 from paylink.modules.biller_integration.domain.result import BillerResult, BillInquiry
+from paylink.modules.biller_integration.infrastructure.electroco_v2 import ElectroCoV2Adapter
 from paylink.modules.biller_integration.infrastructure.http import (
     NOT_RECEIVED_REASON,
     json_of,
@@ -66,5 +68,8 @@ class ElectroCoAdapter:
 class ElectroCoIntegration(BillerIntegration):
     biller_code = BILLER
 
-    def create_gateway(self, settings: BillerSettings) -> ElectroCoAdapter:
-        return ElectroCoAdapter(make_client(settings.base_url))
+    def create_gateway(self, settings: BillerSettings) -> "ElectroCoAdapter | ElectroCoV2Adapter":
+        client = make_client(settings.base_url)
+        if settings.options.get("api_version", "v1") == "v2":
+            return ElectroCoV2Adapter(client, settings.options["secret"])
+        return ElectroCoAdapter(client)
