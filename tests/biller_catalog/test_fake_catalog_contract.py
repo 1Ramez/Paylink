@@ -19,6 +19,8 @@ from paylink.modules.biller_catalog.domain.seed import (
 )
 from tests.fakes.catalog import FakeCatalog
 
+METER = {"meter_number": "12345678"}
+
 
 def test_fake_catalog_is_a_catalog():
     assert isinstance(FakeCatalog(), Catalog)
@@ -46,13 +48,13 @@ def test_unknown_service():
 
 def test_validate_payment_checks_state_inputs_and_amount():
     catalog = FakeCatalog()
-    ok = catalog.validate_payment(ELECTROCO_SERVICE_ID, {"meter_number": "12345678"}, Decimal("350"))
+    ok = catalog.validate_payment(ELECTROCO_SERVICE_ID, METER, Decimal("350"))
     assert ok.biller_code == "ELECTROCO"
     with pytest.raises(InvalidServiceInputs):
         catalog.validate_payment(ELECTROCO_SERVICE_ID, {}, Decimal("350"))
     with pytest.raises(AmountOutOfRange):
-        catalog.validate_payment(ELECTROCO_SERVICE_ID, {"meter_number": "12345678"}, Decimal("1"))
+        catalog.validate_payment(ELECTROCO_SERVICE_ID, METER, Decimal("1"))
     catalog.disable_biller("ELECTROCO")
     assert catalog.get_service(ELECTROCO_SERVICE_ID).active is False
     with pytest.raises(ServiceDisabled):
-        catalog.validate_payment(ELECTROCO_SERVICE_ID, {"meter_number": "12345678"}, Decimal("350"))
+        catalog.validate_payment(ELECTROCO_SERVICE_ID, METER, Decimal("350"))
