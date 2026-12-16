@@ -67,6 +67,7 @@ Rules:
 | M4-13 | 2026-12-16 | Member 4 | Phase 2 Step 5 (Reconciliation, Template Method and nightly job) | Copilot Chat, model not recorded | Structured prompt requesting tests first, CSV reconciliation, nightly scheduling and report/run endpoints. Full text: M4-13 below. Follow-ups: "what is the amount mismatch ?", "what do you think is the best solution here ?", and "okay do that". | Added tests and a Template Method settlement reconciler, SQLAlchemy report repository, nightly job, and ADMIN/SUPPORT routes. The follow-up decision made amount mismatches reportable as `AMOUNT_MISMATCH`, with exact PayLink and settlement amounts stored and returned. | Accepted with clarifications: added `payment_id` to `PaymentView`, used `biller.code`, validated `paid_at`, and injected the file-path resolver. Amount mismatches now add a report difference rather than aborting the run; migration `reconciliation_0002` adds the type and PayLink amount column. Full suite: 113 passed, 62 skipped; Ruff passed; PostgreSQL migration execution remains unverified. Non-completed/non-failed payment states still fail fast pending agreement with M2. |
 | M4-14 | 2026-12-16 | Member 4 | Phase 2 Step 6 (event-broker architecture decision) | Copilot Chat, model not recorded | Structured architecture-decision prompt comparing RabbitMQ, Redis Streams and the in-process bus across durability, acknowledgements/retries, dead letters, Compose operations, Python client maturity and two-consumer fit; requested Context, Options, Decision and Consequences, with uncertainties stated. Full text: M4-14 below. | Created `docs/adr/0001-event-driven-broker.md`, comparing all three options and recommending RabbitMQ for broker-enabled deployments while retaining the in-process bus for local use and tests. | Used as the basis for the Step 6 implementation. The ADR remains Proposed; live broker behavior and Python 3.12 deployment compatibility have not been verified. |
 | M4-15 | 2026-12-16 | Member 4 | Phase 2 Step 6 (RabbitMQ bus and workers) | Copilot Chat, model not recorded | Structured implementation prompt requesting a broker-backed event bus, JSON event serialization, durable consumer queues, manual ack, retry/DLQ handling, separate worker entrypoints, settings, and fake-channel tests. Full text: M4-15 below. The ADR recommendation resolved the broker choice to RabbitMQ. | Added Pika-backed `BrokerEventBus`, factory/settings, Notifications and Reconciliation worker entrypoints, Reconciliation event wiring, and focused tests. | Implemented and locally verified: full suite 145 passed, 62 skipped; Ruff, compileall and worker imports passed. Retries are three after the initial attempt, then DLQ. Live RabbitMQ testing is pending; M2 still needs to wire the publisher and expose `payment_query_for_worker()`, and notification provider retries use in-memory timers. |
+| M4-16 | 2026-12-16 | Member 4 | Phase 2 deployment (full Compose stack) | Copilot Chat, model not recorded | Structured DevOps prompt requesting the app and worker images, a Compose stack for PostgreSQL, RabbitMQ, app, two workers and three mock billers, health-based dependencies, named volumes, safe defaults, and startup migrations. Full text: M4-16 below. Follow-ups authorized minimal mock-biller stubs and proceeding while documenting missing M2/M3 schema and PaymentQuery dependencies. | Expanded `docker-compose.yml`, added `Dockerfile.worker`, and added three tiny mock-biller images sharing a standard-library health server and daily empty settlement writer. Updated `.env.example` and README. | `docker compose config`, Ruff, compileall and the full test suite passed (147 passed, 62 skipped). Docker Engine was unavailable, so image builds and runtime health checks were not verified. On this branch, `alembic upgrade heads` cannot complete until M2/M3 provide `payment.id` and `biller.id`; after that, Reconciliation still needs `payment_query_for_worker()`. The mock billers do not implement payment or inquiry APIs. |
 
 
 ## Full prompts (Member 1)
@@ -1401,4 +1402,47 @@ Result: RabbitMQ was selected based on the ADR recommendation. The implementatio
 entrypoints, queue retries and DLQs, and fake-channel tests. Retry behavior is three retries after the initial
 delivery. Live RabbitMQ testing remains pending; Payment Processing producer wiring and M2's worker-safe
 `PaymentQuery` factory are not yet available.
+</details>
+
+<details>
+<summary>M4-16: Phase 2 deployment (full Compose stack)</summary>
+
+```text
+ROLE
+You are a senior DevOps engineer who writes Docker Compose files.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.
+- All money uses exact Decimal, never float.
+- Components: app (FastAPI on port 8000), db (postgres:16), broker ([RABBITMQ OR REDIS]), notifications-worker and
+  reconciliation-worker (same code, command python -m paylink.workers.<name>), and three mock billers built from
+  mock_billers/electroco, mock_billers/aquaco and mock_billers/topupnet (each has its own Dockerfile and listens on
+  its own port).
+- The mock billers write settlement files into a shared named volume settlements; the reconciliation worker reads it.
+- A Dockerfile and docker-compose.yml already exist with app and db only; the compose file works with no .env file.
+
+TASK
+Write Dockerfile (app, python:3.12-slim), Dockerfile.worker, and the complete docker-compose.yml with: healthchecks for
+db, broker and app; depends_on with condition service_healthy; named volumes for the database and settlements;
+environment variables with safe local defaults; the app runs alembic upgrade heads before uvicorn starts.
+
+CONSTRAINTS
+- Everything must work from a clean clone with docker compose up --build and no .env file.
+- No real secrets. Compatible version ranges; say if you are unsure about a version.
+- Keep images small (slim, no build tools in the final image).
+
+OUTPUT FORMAT
+Each file in its own code block with its path as the heading, then the commands to start, check and stop the stack.
+```
+
+Result: RabbitMQ is used per the ADR recommendation. Because the referenced mock-biller directories were absent,
+minimal runnable biller stubs were added after clarification; each creates a header-only daily settlement file and
+serves `/health`. Docker Compose configuration validates, but Docker Engine was unavailable for builds or runtime
+checks. The app's required `alembic upgrade heads` currently depends on M2/M3 payment and biller migrations; after
+those arrive, the Reconciliation worker also needs M2's missing `payment_query_for_worker()` API.
 </details>

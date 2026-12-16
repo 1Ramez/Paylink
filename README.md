@@ -2,9 +2,10 @@
 
 Bill-payment and wallet backend (Python 3.12, FastAPI, PostgreSQL). Year Work Project.
 
-Customers pay utility bills (electricity, water, mobile, internet) from a digital wallet. This repository currently holds the Phase 1 foundation: requirements, design diagrams, a runnable app skeleton with a health endpoint, Docker, and the CI pipeline.
+Customers pay utility bills (electricity, water, mobile, and internet) from a digital wallet. The repository includes
+the FastAPI application, database, broker-backed workers, reconciliation support, and local mock billers.
 
-## Run it (two commands)
+## Start the stack
 
 Docker Desktop (or Docker Engine) must be running.
 
@@ -13,14 +14,27 @@ git clone https://github.com/1Ramez/Paylink.git
 cd Paylink && docker compose up --build
 ```
 
-Then check:
+Check services and endpoints:
 
-- Health check: http://localhost:8000/health returns `{"status":"ok"}`
-- API documentation (OpenAPI): http://localhost:8000/docs
+- `docker compose ps` shows service state and health.
+- When the app is healthy, its health endpoint is http://localhost:8000/health and its API docs are
+  http://localhost:8000/docs.
+- Mock biller health checks: http://localhost:8101/health, http://localhost:8102/health,
+  and http://localhost:8103/health
+- RabbitMQ management UI: http://localhost:15672 (local defaults: `paylink` / `paylink-local`)
 
-Stop it with `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the database volume.
+The minimal mock billers expose `/health` and create an empty daily settlement CSV in the shared volume when they
+start. They do not yet implement bill inquiry or payment APIs.
 
-The compose file works without any configuration. To change the database credentials, copy `.env.example` to `.env` and edit it (never commit a real `.env`).
+**Current integration blockers:** the app runs `alembic upgrade heads`, but the Notifications and Reconciliation
+migrations reference `payment.id` and `biller.id`, whose M2/M3 migrations are not yet present on this branch. The app
+will fail migration and dependent workers will wait for it to become healthy. After those schema migrations are added,
+the Reconciliation worker still needs M2's `payment_query_for_worker()` factory before it can run.
+
+Stop it with `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the database, broker, and settlement data.
+
+The Compose file works without any configuration. To change local database or broker credentials, copy
+`.env.example` to `.env` and edit it. These defaults are for local development only; never commit real credentials.
 
 ## Demo accounts (auth stub)
 
@@ -99,8 +113,10 @@ src/paylink/
                               payment_processing, biller_integration, fees_commissions,
                               notifications, fraud_checks, reconciliation)
 tests/                        unit and integration tests
-Dockerfile
-docker-compose.yml            app + PostgreSQL 16
+mock_billers/                 minimal local mock biller servers
+Dockerfile                    FastAPI app image
+Dockerfile.worker             Notifications/Reconciliation worker image
+docker-compose.yml            app, PostgreSQL 16, RabbitMQ, workers and mock billers
 ```
 
 ## Design diagrams
