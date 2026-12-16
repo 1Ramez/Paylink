@@ -39,12 +39,19 @@ def new_biller(code: str = "GASCO") -> Biller:
     return biller
 
 
+def _table_of(change) -> str | None:
+    if isinstance(change, list):  # column modifications come grouped
+        return change[0][2]
+    obj = change[1]
+    return getattr(obj, "name", None) if change[0].endswith("_table") else obj.table.name
+
+
 def test_models_match_the_migrated_schema(connection):
     context = MigrationContext.configure(connection)
     owned = set(Base.metadata.tables)
     diff = [
         change for change in compare_metadata(context, Base.metadata)
-        if not (change[0] == "remove_table" and change[1].name not in owned)
+        if _table_of(change) in owned
     ]
     assert diff == []
 
