@@ -52,3 +52,28 @@ def pay_bill_for(factory, billers=None, publisher=None, clock=None):
             )
 
     return PayBill(tools, billers or default_billers(), publisher or event_publisher(), clock)
+
+
+def requery_runner(factory, billers=None, publisher=None, clock=None):
+    """The real RequeryRunner (run it every few seconds from a worker loop)."""
+    from contextlib import contextmanager
+
+    from paylink.modules.biller_integration.api import default_billers
+    from paylink.modules.payment_processing.application.requery import (
+        RequeryRunner,
+        RequeryTools,
+    )
+    from paylink.modules.payment_processing.infrastructure.requeries import SqlRequeries
+    from paylink.shared.db import unit_of_work
+
+    clock = clock or SystemClock()
+
+    @contextmanager
+    def tools():
+        with unit_of_work(factory) as session:
+            yield RequeryTools(SqlPaymentRepository(session), wallet_for(session),
+                               fees_for(session),
+                               SqlRequeries(session, default_rules_provider(), clock))
+
+    return RequeryRunner(tools, billers or default_billers(), publisher or event_publisher(),
+                         clock)
