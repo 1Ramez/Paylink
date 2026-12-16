@@ -1,7 +1,5 @@
 """TopUpNet adapter: REST JSON, asynchronous. pay() only gets ACCEPTED; the final result comes
 to POST /callbacks/topupnet (see the callback handling) or through query()."""
-import hashlib
-import hmac
 import json
 from collections.abc import Mapping
 from datetime import datetime
@@ -22,6 +20,7 @@ from paylink.modules.biller_integration.infrastructure.http import (
     make_client,
     send,
 )
+from paylink.modules.biller_integration.infrastructure.signing import is_valid
 
 BILLER = "TOPUPNET"
 FAILED_REASON = "TopUpNet could not complete the top-up."
@@ -87,9 +86,7 @@ def parse_callback(
     """
     headers = {k.lower(): v for k, v in headers.items()}
     timestamp, signature = headers.get("x-timestamp", ""), headers.get("x-signature", "")
-    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body,
-                        hashlib.sha256).hexdigest()
-    if not signature or not hmac.compare_digest(expected, signature):
+    if not is_valid(secret, timestamp, body, signature):
         raise InvalidCallback("The callback signature is missing or wrong.")
     if not timestamp.isdigit() or abs(now.timestamp() - int(timestamp)) > CALLBACK_MAX_AGE_SECONDS:
         raise InvalidCallback("The callback is too old.")

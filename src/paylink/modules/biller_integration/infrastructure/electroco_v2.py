@@ -5,8 +5,6 @@ What changed at ElectroCo: new field names (meterNo, paymentRef, ...), amounts i
 X-Signature = hex HMAC-SHA256(secret, timestamp + "." + body). The conversion stays inside
 this file: the rest of PayLink keeps Decimal pounds and the same BillerResult.
 """
-import hashlib
-import hmac
 import json
 import time
 from decimal import Decimal
@@ -21,6 +19,7 @@ from paylink.modules.biller_integration.infrastructure.http import (
     json_of,
     send,
 )
+from paylink.modules.biller_integration.infrastructure.signing import signature
 
 BILLER = "ELECTROCO"
 
@@ -39,14 +38,13 @@ def pounds(amount_piasters: int) -> Decimal:
 class ElectroCoV2Adapter:
     def __init__(self, client: httpx.Client, secret: str) -> None:
         self.client = client
-        self._secret = secret.encode()
+        self._secret = secret
 
     def _signed(self, method: str, url: str, payload: dict | None = None) -> httpx.Response:
         body = json.dumps(payload).encode() if payload is not None else b""
         timestamp = str(int(time.time()))
-        signature = hmac.new(self._secret, timestamp.encode() + b"." + body,
-                             hashlib.sha256).hexdigest()
-        headers = {"X-Timestamp": timestamp, "X-Signature": signature}
+        headers = {"X-Timestamp": timestamp,
+                   "X-Signature": signature(self._secret, timestamp, body)}
         if payload is not None:
             headers["Content-Type"] = "application/json"
         response = send(self.client, method, url, content=body, headers=headers)

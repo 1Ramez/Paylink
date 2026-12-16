@@ -1,4 +1,5 @@
 """POST /callbacks/topupnet: TopUpNet's asynchronous final result (FR-14, the async flow)."""
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -38,12 +39,7 @@ async def topupnet_callback(
     reference, result = parse_callback(body, request.headers, secret, clock.now())
     with unit_of_work(factory) as session:
         outcome = HandleCallback(SqlCallbackLog(session), payments(session), clock).execute(
-            "TOPUPNET", reference, result, _json(body)
+            "TOPUPNET", reference, result, json.loads(body)
         )
     return CallbackResponse(reference=outcome.reference, status=outcome.status)
 
-
-def _json(body: bytes) -> dict:
-    import json
-
-    return json.loads(body)
