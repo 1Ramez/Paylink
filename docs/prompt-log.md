@@ -61,6 +61,7 @@ Rules:
 | M4-07 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Notifications and Reconciliation persistence) | Claude Sonnet 5.5 | Structured prompt defining the SQLAlchemy 2 models, PostgreSQL columns and constraints, per-module Alembic revisions, and migration requirements. Full text: M4-07 below. | Requested typed ORM models and one upgrade/downgrade migration per module for notification delivery and settlement reconciliation data. | Integration needed a follow-up after M1 merged the shared Alembic framework: the models and revisions were adjusted to use each module's metadata and branch base (see M4-08). The PostgreSQL migration execution remains pending the M2/M3 payment and biller tables. |
 | M4-08 | 2026-12-15 | Member 4 | Phase 2 Step 2 (Alembic integration) | Copilot Chat, GPT-6 Luna | "fix the integration problem" — align the Notifications and Reconciliation models and revisions with M1's merged per-module Alembic setup. | Gave each module its own declarative metadata, connected its first migration to the existing branch base, removed duplicate branch labels, and updated metadata tests to use each module's Base. | Fixed: the original shared `paylink.db.Base` and root revisions did not match M1's per-module metadata and revision branches. Verified with `pytest tests\notifications\test_models.py tests\reconciliation\test_models.py tests\test_migrations.py -m "not integration"` (10 passed), `alembic heads` (eight module heads), and Ruff (passed). PostgreSQL upgrade remains unverified until M2/M3 create the referenced payment and biller tables. |
 | M4-09 | 2026-12-15 | Member 4 | Phase 2 Step 2 (temporary CI integration workaround) | Copilot Chat, GPT-6 Luna | User reported the `build-test` checks failed and selected a temporary workaround while M2/M3's referenced table migrations are pending. Full text: M4-09 below. | Kept PostgreSQL-backed integration tests enabled for available module branches while deferring only the Notifications and Reconciliation Alembic branches in CI. | Temporary: CI had been applying all migration heads, but `settlement_file` references the not-yet-created `biller.id` and notification references the not-yet-created `payment.id`. The CI workflow now identifies the two deferred branches explicitly; remove the setting and restore full-head migration testing after M2/M3 migrations land. |
+| M4-10 | 2026-12-16 | Member 4 | Phase 2 Step 5 (Reconciliation, Template Method and nightly job) | Copilot Chat, model not recorded | Structured prompt requesting tests first, CSV reconciliation, nightly scheduling and report/run endpoints. Full text: M4-10 below. Follow-ups: "what is the amount mismatch ?", "what do you think is the best solution here ?", and "okay do that". | Added tests and a Template Method settlement reconciler, SQLAlchemy report repository, nightly job, and ADMIN/SUPPORT routes. The follow-up decision made amount mismatches reportable as `AMOUNT_MISMATCH`, with exact PayLink and settlement amounts stored and returned. | Accepted with clarifications: added `payment_id` to `PaymentView`, used `biller.code`, validated `paid_at`, and injected the file-path resolver. Amount mismatches now add a report difference rather than aborting the run; migration `reconciliation_0002` adds the type and PayLink amount column. Full suite: 113 passed, 62 skipped; Ruff passed; PostgreSQL migration execution remains unverified. Non-completed/non-failed payment states still fail fast pending agreement with M2. |
 
 
 ## Full prompts (Member 1)
@@ -1132,5 +1133,54 @@ integration tests running for the other modules, but temporarily defer only the 
 Reconciliation migration branches in CI. Make the workaround explicit and easy to remove when M2/M3
 add their table revisions; do not create placeholder payment or biller tables.
 ```
+
+</details>
+
+<details>
+<summary>M4-10: Phase 2 Step 5 (Reconciliation, Template Method and nightly job)</summary>
+
+```text
+ROLE
+You are a senior Python backend engineer who writes tests first.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.
+- All money uses exact Decimal, never float.
+- Reconciliation module. PayLink payments come from PaymentQuery.payments_for_day(biller_code, date) ->
+  list[PaymentView(reference, state, amount)]. States: Initiated, FundsHeld, SentToBiller, Completed, Rejected,
+  Failed, Unknown, Refunded.
+- Settlement file: CSV with the header payment_reference,amount,paid_at, one file per biller per day.
+- Tables: settlement_file, settlement_entry, reconciliation_report (one per settlement file, created even with zero
+  differences), reconciliation_difference. Difference types: LISTED_BUT_FAILED (the file lists a payment that PayLink
+  has as Failed: hard case 7), COMPLETED_NOT_LISTED (PayLink has it Completed but the file does not list it),
+  UNKNOWN_REFERENCE (the file lists a reference PayLink does not have).
+
+TASK
+1. Write pytest tests first: one per difference type, a file where everything matches (report with zero
+   differences), a malformed row (raise SettlementFileError and save no report), and running the same file twice
+   (still one report).
+2. Implement the Template Method pattern: an abstract SettlementReconciler.run(biller_code, business_date,
+   file_path) that calls load(), parse() (abstract), match(), build_report() and save() in a fixed order, and
+   CsvSettlementReconciler that implements parse().
+3. A nightly job function run_nightly(biller_codes, date) and a FastAPI router: GET
+   /reconciliation/reports?date=&biller= and POST /reconciliation/runs with biller_code and business_date.
+
+CONSTRAINTS
+- Amounts are Decimal. Compare amounts exactly. No pattern other than Template Method.
+- Do not call other modules except through PaymentQuery.
+- If anything is ambiguous (for example amount differences), list it as a question at the end instead of guessing.
+
+OUTPUT FORMAT
+Tests first, then the code. Each file in its own code block with its path as the heading, then the command to run
+the tests.
+```
+
+Follow-up decision: treat amount mismatches as a reportable `AMOUNT_MISMATCH` difference, persist and return both
+amounts, and continue the reconciliation run rather than aborting it.
 
 </details>

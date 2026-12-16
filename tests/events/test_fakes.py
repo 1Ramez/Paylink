@@ -33,7 +33,12 @@ def test_fake_accounts_returns_a_known_contact_or_the_default():
 
 def test_fake_payment_query_returns_the_payments_of_that_biller_and_day():
     day = date(2026, 1, 1)
-    payment = PaymentView(reference="PL-0001", state="Completed", amount=Decimal("352.50"))
+    payment = PaymentView(
+        reference="PL-0001",
+        state="Completed",
+        amount=Decimal("352.50"),
+        payment_id=UUID("00000000-0000-4000-8000-000000000001"),
+    )
     fake = FakePaymentQuery()
     fake.add("ELECTROCO", day, payment)
 

@@ -21,7 +21,12 @@ class Base(DeclarativeBase):
     pass
 
 
-DIFFERENCE_TYPES = ("LISTED_BUT_FAILED", "COMPLETED_NOT_LISTED", "UNKNOWN_REFERENCE")
+DIFFERENCE_TYPES = (
+    "LISTED_BUT_FAILED",
+    "COMPLETED_NOT_LISTED",
+    "UNKNOWN_REFERENCE",
+    "AMOUNT_MISMATCH",
+)
 
 
 def _one_of(column: str, values: tuple[str, ...]) -> str:
@@ -109,3 +114,4 @@ class ReconciliationDifference(Base):
         nullable=True,
     )
     difference_type: Mapped[str] = mapped_column(String(30))
+    paylink_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 2), nullable=True)
