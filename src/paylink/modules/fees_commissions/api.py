@@ -6,8 +6,13 @@ Fakes for tests: tests/fakes/fees.py and tests/fakes/rules.py.
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
+
+from paylink.shared.errors import DomainError
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,14 @@ class FeeQuote:
     rule_id: UUID
     rule_version: int
     promotion_id: UUID | None
+
+
+class FeeRuleNotFound(DomainError):
+    """The service has no fee rule in force: an admin must add one before it can be paid."""
+
+    def __init__(self, service_id: UUID) -> None:
+        super().__init__("FEE_RULE_NOT_FOUND", "This service has no fee rule yet.", 409,
+                         {"service_id": str(service_id)})
 
 
 @runtime_checkable
@@ -74,3 +87,11 @@ def default_rules_provider() -> RulesProvider:
     from paylink.modules.fees_commissions.application.rules import StaticRulesProvider
 
     return StaticRulesProvider()
+
+
+def fees_for(session: "Session") -> Fees:
+    """The real Fees (versioned fee_rule rows and promotions), reading in the caller's session."""
+    from paylink.modules.fees_commissions.application.fees import FeesService
+    from paylink.modules.fees_commissions.infrastructure.repository import SqlFeeRepository
+
+    return FeesService(SqlFeeRepository(session), default_rules_provider())

@@ -113,3 +113,22 @@ def test_version_is_unique_per_service(db_session):
 def test_promotion_end_must_be_after_start(db_session):
     with pytest.raises(IntegrityError):
         SqlFeeRepository(db_session).add_promotion("AQUACO", AT, AT, staff_id=None)
+
+
+def test_models_match_the_migrated_schema(connection):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from paylink.modules.fees_commissions.infrastructure.models import Base
+
+    owned = set(Base.metadata.tables)
+
+    def table_of(change):
+        if isinstance(change, list):
+            return change[0][2]
+        obj = change[1]
+        return getattr(obj, "name", None) if change[0].endswith("_table") else obj.table.name
+
+    diff = [c for c in compare_metadata(MigrationContext.configure(connection), Base.metadata)
+            if table_of(c) in owned]
+    assert diff == []
