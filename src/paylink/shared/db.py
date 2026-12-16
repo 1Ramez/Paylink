@@ -14,6 +14,7 @@ branch, for example in src/paylink/modules/accounts_wallet/infrastructure/models
 
 migrations/env.py collects Base.metadata from every module that has infrastructure/models.py.
 """
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
@@ -51,8 +52,12 @@ def make_engine(url: str | None = None, **kwargs) -> Engine:
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    """The application engine, created on first use so importing the app needs no database."""
-    return make_engine()
+    """The application engine, created on first use so importing the app needs no database.
+
+    DB_POOL_SIZE and DB_MAX_OVERFLOW (per process) size the pool; keep
+    workers x (size + overflow) under PostgreSQL's max_connections (100 by default)."""
+    return make_engine(pool_size=int(os.environ.get("DB_POOL_SIZE", "5")),
+                       max_overflow=int(os.environ.get("DB_MAX_OVERFLOW", "10")))
 
 
 @lru_cache(maxsize=1)
