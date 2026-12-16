@@ -4,7 +4,6 @@ This is the "code before" structure for the Adapter + Factory pattern.
 See docs/patterns/adapter-factory.md for the pattern documentation.
 """
 from paylink.modules.biller_integration.application.ports import BillerAdapter
-from paylink.modules.biller_integration.domain.result import BillerResult, BillerResultStatus
 
 
 class UnsupportedBillerError(Exception):
@@ -26,7 +25,9 @@ class AdapterFactory:
     Adapters are created lazily and cached for the lifetime of the factory.
     """
 
-    def __init__(self, settings: "BillerSettings | None" = None, rules_provider=None) -> None:
+    def __init__(
+        self, settings: "BillerSettings | None" = None, rules_provider=None
+    ) -> None:
         """Initialize URLs from settings and business numbers from RulesProvider."""
         self._settings = settings or _default_settings()
         if rules_provider is None:
@@ -61,6 +62,7 @@ class AdapterFactory:
             from paylink.modules.biller_integration.infrastructure.electroco import (
                 ElectroCoAdapter,
             )
+
             return ElectroCoAdapter(
                 base_url=self._settings.electroco_url,
                 timeout=self._timeout_seconds,
@@ -69,6 +71,7 @@ class AdapterFactory:
             from paylink.modules.biller_integration.infrastructure.aquaco import (
                 AquaCoAdapter,
             )
+
             return AquaCoAdapter(
                 base_url=self._settings.aquaco_url,
                 timeout=self._timeout_seconds,
@@ -77,6 +80,7 @@ class AdapterFactory:
             from paylink.modules.biller_integration.infrastructure.topupnet import (
                 TopUpNetAdapter,
             )
+
             return TopUpNetAdapter(
                 base_url=self._settings.topupnet_url,
                 timeout=self._timeout_seconds,
@@ -88,6 +92,7 @@ class AdapterFactory:
             from paylink.modules.biller_integration.infrastructure.netco import (
                 NetCoAdapter,
             )
+
             return NetCoAdapter(
                 timeout=self._timeout_seconds,
             )
