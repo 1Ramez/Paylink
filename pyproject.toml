@@ -11,3 +11,6 @@ select = ["E", "F", "I", "B"]
 
 [tool.coverage.run]
 omit = ["*/migrations/*"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["paylink", "mock_billers", "tests"]

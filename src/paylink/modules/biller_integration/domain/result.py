@@ -52,6 +52,6 @@ class BillerResult:
 class BillInquiry:
     """What the customer owes. details holds extra biller data (period, due date...)."""
 
-    amount_due: Decimal
+    amount_due: Decimal | None  # None: the customer chooses the amount (mobile top-up)
     customer_name: str | None = None
     details: dict[str, str] = field(default_factory=dict)
