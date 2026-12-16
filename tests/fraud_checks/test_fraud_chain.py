@@ -122,9 +122,9 @@ def test_fifth_payment_in_the_window_passes():
 def test_rules_are_read_at_check_time():
     rules = FakeRulesProvider()
     chain = default_chain(FakeAccounts(), FakeActivity(), rules, FixedClock(NOW))
-    assert chain.check(request("8000.00", max_amount="20000.00")).allowed
-    rules.rules = BusinessRules(max_payment=Decimal("7000.00"))
-    assert chain.check(request("8000.00", max_amount="20000.00")).code == "AMOUNT_ABOVE_MAXIMUM"
+    assert chain.check(request("4000.00", max_amount="20000.00")).allowed
+    rules.rules = BusinessRules(max_payment=Decimal("3000.00"))
+    assert chain.check(request("4000.00", max_amount="20000.00")).code == "AMOUNT_ABOVE_MAXIMUM"
 
 
 def test_a_new_rule_is_one_more_handler():
