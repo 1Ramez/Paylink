@@ -181,3 +181,11 @@ def test_real_connection_failure_is_not_received():
                                                                    "http://127.0.0.1:1"))
     with pytest.raises(BillerConnectionError):
         adapter.pay("PL-X", "ELECTRICITY_BILL", METER, Decimal("10.00"))
+
+
+def test_default_billers_is_the_wired_biller_service():
+    from paylink.modules.biller_integration.api import Billers, default_billers
+
+    billers = default_billers()
+    assert isinstance(billers, Billers)
+    assert billers.registry.biller_codes() == ["AQUACO", "ELECTROCO", "TOPUPNET"]
