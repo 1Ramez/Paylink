@@ -12,7 +12,9 @@ import pytest
 from paylink.modules.fees_commissions.domain.fee_calculator import FeeCalculator, Promotion
 
 AT = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
-PROMO = Promotion("ELECTROCO", datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 31, tzinfo=UTC))
+PROMO = Promotion(
+    "ELECTROCO", datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 31, tzinfo=UTC)
+)
 
 
 @pytest.fixture
