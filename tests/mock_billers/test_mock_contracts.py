@@ -175,7 +175,8 @@ def test_all_mocks_report_down_mode_as_service_unavailable():
     requests = (
         lambda c: c.post("/inquiry", json={"meter_number": "1234567890"}),
         lambda c: c.post(
-            "/soap/inquiry", content="<Envelope><AccountNumber>WA12345678</AccountNumber></Envelope>",
+            "/soap/inquiry",
+            content="<Envelope><AccountNumber>WA12345678</AccountNumber></Envelope>",
             headers={"Content-Type": "application/xml"},
         ),
         lambda c: c.post("/topup", json={

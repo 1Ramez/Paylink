@@ -180,7 +180,9 @@ async def status(reference: str) -> StatusResponse:
     """Query payment status."""
     refusal_code = await _apply_mode()
     if refusal_code:
-        return StatusResponse(status="REFUSED", code=refusal_code, message="Refused by control mode")
+        return StatusResponse(
+            status="REFUSED", code=refusal_code, message="Refused by control mode"
+        )
 
     if reference not in _payments:
         return StatusResponse(status="NOT_FOUND", code="NOT_FOUND", message="Payment not found")

@@ -56,13 +56,20 @@ def test_payment_server_error_returns_timeout_result():
 
 
 def test_aquaco_overpayment_maps_to_clear_refusal():
-    body = b"""<?xml version='1.0'?><Envelope><Body><Response><Success>false</Success><ErrorCode>OVERPAYMENT</ErrorCode></Response></Body></Envelope>"""
+    body = (
+        b"<?xml version='1.0'?><Envelope><Body><Response><Success>false</Success>"
+        b"<ErrorCode>OVERPAYMENT</ErrorCode></Response></Body></Envelope>"
+    )
 
     def handler(request):
-        return httpx.Response(200, content=body, headers={"Content-Type": "application/xml"}, request=request)
+        return httpx.Response(
+            200, content=body, headers={"Content-Type": "application/xml"}, request=request
+        )
 
     adapter = adapter_with_response(AquaCoAdapter("http://biller.test"), handler)
-    result = adapter.pay("PAY-2", "WATER", {"account_number": "WA12345678"}, Decimal("200.00"))
+    result = adapter.pay(
+        "PAY-2", "WATER", {"account_number": "WA12345678"}, Decimal("200.00")
+    )
     assert result.status == BillerResultStatus.REFUSED
     assert result.code == "OVERPAYMENT"
     assert "exceeds the bill amount" in result.reason
@@ -70,7 +77,10 @@ def test_aquaco_overpayment_maps_to_clear_refusal():
 
 
 def test_aquaco_refusal_inquiry_returns_inquiry_result():
-    body = b"<Envelope><Body><Response><Success>false</Success><ErrorCode>INVALID_ACCOUNT</ErrorCode></Response></Body></Envelope>"
+    body = (
+        b"<Envelope><Body><Response><Success>false</Success>"
+        b"<ErrorCode>INVALID_ACCOUNT</ErrorCode></Response></Body></Envelope>"
+    )
 
     def handler(request):
         return httpx.Response(200, content=body, request=request)

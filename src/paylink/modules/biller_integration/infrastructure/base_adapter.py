@@ -1,4 +1,4 @@
-"""Base adapter with common timeout and error handling (Decorator pattern for timeout/error mapping)."""
+"""Base adapter with common timeout and error handling."""
 import logging
 from decimal import Decimal
 from functools import wraps
@@ -64,7 +64,9 @@ def with_timeout_and_error_handling(
     return decorator
 
 
-def _error_result(biller_code: str, operation: str, unavailable: bool = False) -> BillerResult | InquiryResult:
+def _error_result(
+    biller_code: str, operation: str, unavailable: bool = False
+) -> BillerResult | InquiryResult:
     """Build the operation's public result type for a transport failure."""
     if unavailable:
         code = "BILLER_UNAVAILABLE"

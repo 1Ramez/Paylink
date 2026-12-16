@@ -73,7 +73,8 @@ def test_get_service_returns_frozen_public_contract_shape():
 def test_disabled_biller_is_hidden_from_customer_service_listing():
     catalog, biller, service, _ = setup_catalog(biller_active=False)
     assert catalog.list_services_for_biller(biller.id) == []
-    assert catalog.list_services_for_biller(biller.id, include_inactive=True)[0].service_id == service.id
+    admin_services = catalog.list_services_for_biller(biller.id, include_inactive=True)
+    assert admin_services[0].service_id == service.id
 
 
 def test_create_service_rejects_inverted_amount_range():

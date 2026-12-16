@@ -80,7 +80,9 @@ async def _send_callback(
             # Send duplicate callback if mode is duplicate_callback
             if _send_duplicate_callback and not duplicate:
                 await asyncio.sleep(0.5)  # Short delay before duplicate
-                await _send_callback(callback_url, reference, success, transaction_id, duplicate=True)
+                await _send_callback(
+                    callback_url, reference, success, transaction_id, duplicate=True
+                )
     except Exception as e:
         logger.error(f"Failed to send callback: {e}", extra={"reference": reference})
 
