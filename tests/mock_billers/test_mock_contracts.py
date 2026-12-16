@@ -168,3 +168,53 @@ def test_each_mock_accepts_all_declared_control_modes_and_resets_cleanly():
             assert response.status_code == 200
             assert response.json()["mode"] == mode
         client.post("/_control", json={"mode": "normal", "ms": 0})
+
+
+def test_all_mocks_report_down_mode_as_service_unavailable():
+    clients = (TestClient(electroco.app), TestClient(aquaco.app), TestClient(topupnet.app))
+    requests = (
+        lambda c: c.post("/inquiry", json={"meter_number": "1234567890"}),
+        lambda c: c.post(
+            "/soap/inquiry", content="<Envelope><AccountNumber>WA12345678</AccountNumber></Envelope>",
+            headers={"Content-Type": "application/xml"},
+        ),
+        lambda c: c.post("/topup", json={
+            "reference": "MOCK-DOWN-TN", "phone_number": "01012345678",
+            "amount": "50.00", "callback_url": "http://localhost/callback",
+        }),
+    )
+    for client, request in zip(clients, requests):
+        client.post("/_control", json={"mode": "down"})
+        assert request(client).status_code == 503
+        assert client.get("/health").status_code == 200
+        client.post("/_control", json={"mode": "normal", "ms": 0})
+
+
+def test_topupnet_duplicate_callback_mode_sends_callback_twice(monkeypatch):
+    calls = []
+
+    class FakeAsyncClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, json, timeout):
+            calls.append((url, json, timeout))
+            class Response:
+                status_code = 200
+            return Response()
+
+    monkeypatch.setattr(topupnet.httpx, "AsyncClient", FakeAsyncClient)
+    client = TestClient(topupnet.app)
+    client.post("/_control", json={"mode": "duplicate_callback", "ms": 0})
+    response = client.post("/topup", json={
+        "reference": "MOCK-DUP-CB-1", "phone_number": "01012345678",
+        "amount": "50.00", "callback_url": "http://paylink.test/callbacks/topupnet",
+    })
+    assert response.status_code == 200
+    assert response.json()["accepted"] is True
+    assert len(calls) == 2
+    assert calls[0][1]["reference"] == calls[1][1]["reference"] == "MOCK-DUP-CB-1"
+    client.post("/_control", json={"mode": "normal", "ms": 0})
