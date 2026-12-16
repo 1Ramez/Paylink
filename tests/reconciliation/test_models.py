@@ -60,5 +60,13 @@ def test_difference_links_and_rules():
     assert "payment_id IS NOT NULL OR settlement_entry_id IS NOT NULL" in checks[
         "ck_reconciliation_difference_has_target"
     ]
-    for value in ("LISTED_BUT_FAILED", "COMPLETED_NOT_LISTED", "UNKNOWN_REFERENCE"):
+    for value in (
+        "LISTED_BUT_FAILED",
+        "COMPLETED_NOT_LISTED",
+        "UNKNOWN_REFERENCE",
+        "AMOUNT_MISMATCH",
+    ):
         assert value in checks["ck_reconciliation_difference_type"]
+    assert isinstance(table.c.paylink_amount.type, Numeric)
+    assert (table.c.paylink_amount.type.precision, table.c.paylink_amount.type.scale) == (19, 2)
+    assert table.c.paylink_amount.nullable

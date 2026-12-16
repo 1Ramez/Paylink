@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
+from uuid import UUID
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,7 @@ class PaymentView:
     reference: str
     state: str
     amount: Decimal
+    payment_id: UUID
 
 
 @runtime_checkable

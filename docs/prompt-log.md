@@ -64,6 +64,7 @@ Rules:
 | M4-10 | 2026-12-16 | Member 4 | Phase 2 Step 3 (notification delivery tests, TDD red phase) | Copilot Chat (model not recorded) | TDD-coach prompt asking for failing pytest cases and minimal importable `NotImplementedError` stubs for notification event handling, duplicate suppression, provider isolation, retries, and statuses. Full text: M4-10 below. | Added eight focused behavior tests, notification collaborators/fakes, and a listener stub. | Red phase verified: all eight tests failed at the unimplemented `NotificationListener.handle()` with `NotImplementedError`, not import errors; Ruff passed. |
 | M4-11 | 2026-12-16 | Member 4 | Phase 2 Step 3 (notification delivery implementation, TDD green phase) | Copilot Chat (model not recorded) | Senior Python engineer prompt asking to implement the supplied tests/stubs using Observer for subscription and Command for sending/retrying, without changing tests. Full text: M4-11 below. | Implemented `NotificationListener`, `SendNotificationCommand`, provider-error handling, retry scheduling, and duplicate-event suppression; the fake provider failure now uses the explicit `ChannelProviderError` type. | Accepted: the eight focused notification tests pass; the full suite passed (107 passed, 62 skipped), Ruff passed, and an event-bus smoke check confirmed delivery to both channels. |
 | M4-12 | 2026-12-16 | Member 4 | Phase 2 Step 4 (providers, templates, Observer wiring, Command, status endpoint) | Copilot Chat (model not recorded) | Structured implementation prompt specifying the SQLAlchemy repository, SMS/push mocks and environment modes, English templates, notification status endpoint, and event-bus registration. Full text: M4-12 below. | Added the SQL repository with duplicate suppression and attempt-error persistence, mock providers, English message templates, authenticated status route, Observer registration function, and focused tests. | Verified locally: `pytest` passed (117 passed, 62 skipped), Ruff passed, and the endpoint appears in OpenAPI. The prompt did not define endpoint authorization; after clarification, CUSTOMER access is scoped to the caller's payment and SUPPORT can inspect any payment. The route assumes the external payment table has `reference` and `payer_id`; confirm those columns with M2. |
+| M4-13 | 2026-12-16 | Member 4 | Phase 2 Step 5 (Reconciliation, Template Method and nightly job) | Copilot Chat, model not recorded | Structured prompt requesting tests first, CSV reconciliation, nightly scheduling and report/run endpoints. Full text: M4-13 below. Follow-ups: "what is the amount mismatch ?", "what do you think is the best solution here ?", and "okay do that". | Added tests and a Template Method settlement reconciler, SQLAlchemy report repository, nightly job, and ADMIN/SUPPORT routes. The follow-up decision made amount mismatches reportable as `AMOUNT_MISMATCH`, with exact PayLink and settlement amounts stored and returned. | Accepted with clarifications: added `payment_id` to `PaymentView`, used `biller.code`, validated `paid_at`, and injected the file-path resolver. Amount mismatches now add a report difference rather than aborting the run; migration `reconciliation_0002` adds the type and PayLink amount column. Full suite: 113 passed, 62 skipped; Ruff passed; PostgreSQL migration execution remains unverified. Non-completed/non-failed payment states still fail fast pending agreement with M2. |
 
 
 ## Full prompts (Member 1)
@@ -1139,6 +1140,54 @@ add their table revisions; do not create placeholder payment or biller tables.
 </details>
 
 <details>
+<summary>M4-13: Phase 2 Step 5 (Reconciliation, Template Method and nightly job)</summary>
+
+```text
+ROLE
+You are a senior Python backend engineer who writes tests first.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.
+- All money uses exact Decimal, never float.
+- Reconciliation module. PayLink payments come from PaymentQuery.payments_for_day(biller_code, date) ->
+  list[PaymentView(reference, state, amount)]. States: Initiated, FundsHeld, SentToBiller, Completed, Rejected,
+  Failed, Unknown, Refunded.
+- Settlement file: CSV with the header payment_reference,amount,paid_at, one file per biller per day.
+- Tables: settlement_file, settlement_entry, reconciliation_report (one per settlement file, created even with zero
+  differences), reconciliation_difference. Difference types: LISTED_BUT_FAILED (the file lists a payment that PayLink
+  has as Failed: hard case 7), COMPLETED_NOT_LISTED (PayLink has it Completed but the file does not list it),
+  UNKNOWN_REFERENCE (the file lists a reference PayLink does not have).
+
+TASK
+1. Write pytest tests first: one per difference type, a file where everything matches (report with zero
+   differences), a malformed row (raise SettlementFileError and save no report), and running the same file twice
+   (still one report).
+2. Implement the Template Method pattern: an abstract SettlementReconciler.run(biller_code, business_date,
+   file_path) that calls load(), parse() (abstract), match(), build_report() and save() in a fixed order, and
+   CsvSettlementReconciler that implements parse().
+3. A nightly job function run_nightly(biller_codes, date) and a FastAPI router: GET
+   /reconciliation/reports?date=&biller= and POST /reconciliation/runs with biller_code and business_date.
+
+CONSTRAINTS
+- Amounts are Decimal. Compare amounts exactly. No pattern other than Template Method.
+- Do not call other modules except through PaymentQuery.
+- If anything is ambiguous (for example amount differences), list it as a question at the end instead of guessing.
+
+OUTPUT FORMAT
+Tests first, then the code. Each file in its own code block with its path as the heading, then the command to run
+the tests.
+```
+
+Follow-up decision: treat amount mismatches as a reportable `AMOUNT_MISMATCH` difference, persist and return both
+amounts, and continue the reconciliation run rather than aborting it.
+</details>
+
+<details>
 <summary>M4-10: Phase 2 Step 3 (notification delivery tests, TDD red phase)</summary>
 
 ```
@@ -1265,5 +1314,6 @@ OUTPUT FORMAT
 PayLink Phase 2: Member 4 Steps and Prompts Page 5
 Each file in its own code block with its path as the heading, then curl commands to try the endpoint.
 ```
+
 
 </details>
