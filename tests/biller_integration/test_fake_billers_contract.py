@@ -45,3 +45,10 @@ def test_programmed_answers():
     assert billers.query("PL-9", "AQUACO").status == BillerResultStatus.PAID
     with pytest.raises(UnsupportedBiller):
         FakeBillers(supported={"ELECTROCO"}).pay("PL-7", water, {}, Decimal("1"))
+
+
+def test_fake_payment_results_is_a_payment_results():
+    from paylink.modules.payment_processing.api import PaymentResults
+    from tests.fakes.payment_results import FakePaymentResults
+
+    assert isinstance(FakePaymentResults(), PaymentResults)

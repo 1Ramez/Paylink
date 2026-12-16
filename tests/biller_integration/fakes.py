@@ -1,19 +1,7 @@
-"""Fake of M2's PaymentResults (payment_processing/api.py, planned shape) for the callback
-tests. Records every call; a final payment answers "ignored" like the real one will."""
-from dataclasses import dataclass, field
+"""In-memory callback log for the callback tests. FakePaymentResults is in tests/fakes."""
+from tests.fakes.payment_results import FakePaymentResults
 
-
-@dataclass
-class FakePaymentResults:
-    calls: list[tuple[str, str, str, str | None, str | None]] = field(default_factory=list)
-    final: set[str] = field(default_factory=set)
-
-    def apply_biller_result(self, reference, outcome, source, code, reason):
-        self.calls.append((reference, outcome, source, code, reason))
-        if reference in self.final:
-            return "ignored"
-        self.final.add(reference)
-        return "applied"
+__all__ = ["FakePaymentResults", "InMemoryCallbackLog"]
 
 
 class InMemoryCallbackLog:
