@@ -28,7 +28,8 @@ from paylink.shared.db import make_engine, unit_of_work
 from tests.conftest import TEST_DATABASE_URL
 
 CLEAN_UP = [
-    "TRUNCATE audit_log_ledger_link, ledger_entry, ledger_transaction, audit_log",
+    "TRUNCATE agent_commission, audit_log_ledger_link, ledger_entry, ledger_transaction, "
+    "audit_log",
     "DELETE FROM ledger_account WHERE wallet_id IS NOT NULL OR account_type = 'BILLER_PAYABLE'",
     "DELETE FROM wallet",
     "DELETE FROM app_user",

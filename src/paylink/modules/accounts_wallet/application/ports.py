@@ -107,3 +107,12 @@ class Ledger(Protocol):
     def link_audit(self, audit_id: int, transaction_id: UUID) -> None: ...
 
     def history(self, wallet: WalletAccounts, limit: int, offset: int) -> list[HistoryItem]: ...
+
+
+class CommissionBook(Protocol):
+    """agent_commission rows (FR-17). Runs in the caller's session."""
+
+    def record_paid(
+        self, agent_id: UUID, payment_reference: str, amount: Decimal, rate: Decimal,
+        ledger_transaction_id: UUID, at: datetime,
+    ) -> None: ...
