@@ -29,7 +29,7 @@ class CatalogService:
     def __init__(self, billers: BillerRepository) -> None:
         self.billers = billers
 
-    def _find(self, service_id: UUID) -> tuple[Biller, Service]:
+    def find(self, service_id: UUID) -> tuple[Biller, Service]:
         biller = self.billers.find_by_service(service_id)
         if biller is None:
             raise ServiceNotFound(service_id)
@@ -37,12 +37,12 @@ class CatalogService:
         return biller, service
 
     def get_service(self, service_id: UUID) -> ServiceInfo:
-        return service_info(*self._find(service_id))
+        return service_info(*self.find(service_id))
 
     def validate_payment(
         self, service_id: UUID, input_values: dict[str, str], amount: Decimal
     ) -> ServiceInfo:
-        biller, service = self._find(service_id)
+        biller, service = self.find(service_id)
         service.ensure_payable(biller.active)
         service.validate_inputs(input_values)
         service.check_amount(amount)
