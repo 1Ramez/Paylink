@@ -63,6 +63,7 @@ Rules:
 | M4-09 | 2026-12-15 | Member 4 | Phase 2 Step 2 (temporary CI integration workaround) | Copilot Chat, GPT-6 Luna | User reported the `build-test` checks failed and selected a temporary workaround while M2/M3's referenced table migrations are pending. Full text: M4-09 below. | Kept PostgreSQL-backed integration tests enabled for available module branches while deferring only the Notifications and Reconciliation Alembic branches in CI. | Temporary: CI had been applying all migration heads, but `settlement_file` references the not-yet-created `biller.id` and notification references the not-yet-created `payment.id`. The CI workflow now identifies the two deferred branches explicitly; remove the setting and restore full-head migration testing after M2/M3 migrations land. |
 | M4-10 | 2026-12-16 | Member 4 | Phase 2 Step 3 (notification delivery tests, TDD red phase) | Copilot Chat (model not recorded) | TDD-coach prompt asking for failing pytest cases and minimal importable `NotImplementedError` stubs for notification event handling, duplicate suppression, provider isolation, retries, and statuses. Full text: M4-10 below. | Added eight focused behavior tests, notification collaborators/fakes, and a listener stub. | Red phase verified: all eight tests failed at the unimplemented `NotificationListener.handle()` with `NotImplementedError`, not import errors; Ruff passed. |
 | M4-11 | 2026-12-16 | Member 4 | Phase 2 Step 3 (notification delivery implementation, TDD green phase) | Copilot Chat (model not recorded) | Senior Python engineer prompt asking to implement the supplied tests/stubs using Observer for subscription and Command for sending/retrying, without changing tests. Full text: M4-11 below. | Implemented `NotificationListener`, `SendNotificationCommand`, provider-error handling, retry scheduling, and duplicate-event suppression; the fake provider failure now uses the explicit `ChannelProviderError` type. | Accepted: the eight focused notification tests pass; the full suite passed (107 passed, 62 skipped), Ruff passed, and an event-bus smoke check confirmed delivery to both channels. |
+| M4-12 | 2026-12-16 | Member 4 | Phase 2 Step 4 (providers, templates, Observer wiring, Command, status endpoint) | Copilot Chat (model not recorded) | Structured implementation prompt specifying the SQLAlchemy repository, SMS/push mocks and environment modes, English templates, notification status endpoint, and event-bus registration. Full text: M4-12 below. | Added the SQL repository with duplicate suppression and attempt-error persistence, mock providers, English message templates, authenticated status route, Observer registration function, and focused tests. | Verified locally: `pytest` passed (117 passed, 62 skipped), Ruff passed, and the endpoint appears in OpenAPI. The prompt did not define endpoint authorization; after clarification, CUSTOMER access is scoped to the caller's payment and SUPPORT can inspect any payment. The route assumes the external payment table has `reference` and `payer_id`; confirm those columns with M2. |
 
 
 ## Full prompts (Member 1)
@@ -1216,6 +1217,53 @@ CONSTRAINTS
 OUTPUT FORMAT
 1. Each changed file in its own code block with its path as the heading.
 2. A short list of what you would refactor next (do not do it yet).
+```
+
+</details>
+
+<details>
+<summary>M4-12: Phase 2 Step 4 (providers, templates, Observer wiring, Command, status endpoint)</summary>
+
+```
+ROLE
+You are a senior Python backend engineer.
+
+CONTEXT
+- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI,
+  SQLAlchemy 2, Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.
+- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/
+  (presentation), application/ and domain/ (business logic), infrastructure/ (data access) and an
+  api.py public interface. Notifications and Reconciliation are event-driven: Payment Processing
+  publishes events and they listen.
+- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add
+  other patterns.
+- All money uses exact Decimal, never float.
+- Notifications module with tested domain logic (the retry policy and SendNotificationCommand
+  already exist).
+- Tables: notification and notification_attempt (SQLAlchemy models already exist).
+- Recipient data comes from Accounts.get_contact(user_id) -> Contact(phone, push_token).
+
+TASK
+1. infrastructure/repository.py: SQLAlchemy 2 repository implementing the existing repository
+   Protocol. It must rely on the UNIQUE (payment_id, channel, event_type) constraint to ignore a
+   duplicate notification.
+2. infrastructure/providers.py: MockSmsProvider and MockPushProvider. Mode from the environment
+   variable SMS_PROVIDER_MODE (ok, down, flaky). They only log the message; down raises ProviderDown;
+   flaky fails every second call.
+3. domain/templates.py: English message templates for completed and failed (include reference,
+   amount, and the reason for failed). Templates are plain data so a new language is a new dictionary.
+4. api/router.py: FastAPI router GET /payments/{reference}/notifications returning channel,
+   event_type, status, attempt_count, last_error for each notification.
+5. Wire the listeners to the event bus (Observer) in one function register_notifications(bus, ...).
+
+CONSTRAINTS
+- No pattern other than Observer and Command (already used).
+- Handlers must never raise to the publisher.
+- If something is unclear, list it as a question at the end instead of guessing.
+
+OUTPUT FORMAT
+PayLink Phase 2: Member 4 Steps and Prompts Page 5
+Each file in its own code block with its path as the heading, then curl commands to try the endpoint.
 ```
 
 </details>

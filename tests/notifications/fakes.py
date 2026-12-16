@@ -2,8 +2,8 @@
 
 from collections import deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
-from uuid import UUID
+from dataclasses import dataclass, field
+from uuid import UUID, uuid4
 
 from paylink.modules.notifications.application.commands import ChannelProviderError
 
@@ -18,6 +18,7 @@ class FakeNotification:
     channel: str
     event_type: str
     body: str
+    id: UUID = field(default_factory=uuid4)
     status: str = "PENDING"
     attempt_count: int = 0
 
@@ -45,6 +46,7 @@ class FakePushProvider:
 class InMemoryNotificationRepository:
     def __init__(self) -> None:
         self.notifications: list[FakeNotification] = []
+        self.attempts: dict[UUID, list[tuple[str, str | None]]] = {}
 
     def find(self, payment_id: UUID, channel: str, event_type: str) -> FakeNotification | None:
         return next(
@@ -61,12 +63,20 @@ class InMemoryNotificationRepository:
             None,
         )
 
-    def add(self, notification: FakeNotification) -> None:
+    def add(self, notification: FakeNotification) -> bool:
+        if self.find(notification.payment_id, notification.channel, notification.event_type):
+            return False
         self.notifications.append(notification)
+        return True
 
     def save(self, notification: FakeNotification) -> None:
         if notification not in self.notifications:
             self.notifications.append(notification)
+
+    def record_attempt(
+        self, notification: FakeNotification, outcome: str, provider_error: str | None
+    ) -> None:
+        self.attempts.setdefault(notification.id, []).append((outcome, provider_error))
 
 
 class FakeRetryScheduler:

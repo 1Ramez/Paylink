@@ -20,6 +20,7 @@ class ChannelProvider(Protocol):
 
 
 class NotificationRecord(Protocol):
+    id: UUID
     payment_id: UUID
     channel: str
     event_type: str
@@ -33,9 +34,13 @@ class NotificationRepository(Protocol):
         self, payment_id: UUID, channel: str, event_type: str
     ) -> NotificationRecord | None: ...
 
-    def add(self, notification: NotificationRecord) -> None: ...
+    def add(self, notification: NotificationRecord) -> bool: ...
 
     def save(self, notification: NotificationRecord) -> None: ...
+
+    def record_attempt(
+        self, notification: NotificationRecord, outcome: str, provider_error: str | None
+    ) -> None: ...
 
 
 class RetryScheduler(Protocol):
@@ -63,10 +68,13 @@ class SendNotificationCommand:
     def execute(self) -> None:
         self.attempt_count += 1
         self.notification.attempt_count = self.attempt_count
+        retry = False
+        provider_error: str | None = None
 
         try:
             self.provider.send(self.destination, self.notification.body)
-        except ChannelProviderError:
+        except ChannelProviderError as exc:
+            provider_error = str(exc)
             logger.exception(
                 "Notification delivery failed for payment %s on %s",
                 self.notification.payment_id,
@@ -75,8 +83,12 @@ class SendNotificationCommand:
             if self.attempt_count >= MAX_ATTEMPTS:
                 self.notification.status = "UNDELIVERED"
             else:
-                self.retry_scheduler.schedule(RETRY_DELAY_SECONDS, self.execute)
+                retry = True
         else:
             self.notification.status = "SENT"
 
+        outcome = "FAILED" if provider_error is not None else "SENT"
+        self.repository.record_attempt(self.notification, outcome, provider_error)
         self.repository.save(self.notification)
+        if retry:
+            self.retry_scheduler.schedule(RETRY_DELAY_SECONDS, self.execute)

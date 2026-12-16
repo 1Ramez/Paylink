@@ -1,6 +1,6 @@
 """Observer listener for payment events that create customer notifications."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from paylink.events.bus import EventBus
 from paylink.events.events import (
@@ -16,6 +16,7 @@ from paylink.modules.notifications.application.commands import (
     RetryScheduler,
     SendNotificationCommand,
 )
+from paylink.modules.notifications.domain.templates import MESSAGE_TEMPLATES
 from paylink.modules.notifications.infrastructure.models import Notification
 
 
@@ -42,10 +43,18 @@ class NotificationListener:
             return
         if isinstance(event, PaymentCompleted):
             event_type = "PAYMENT_COMPLETED"
-            body = f"Payment {event.reference} completed: EGP {event.amount}."
+            template = MESSAGE_TEMPLATES["en"][event_type]
+            body = template.format(
+                reference=event.reference, amount=format(event.amount, ".2f")
+            )
         elif isinstance(event, PaymentFailed):
             event_type = "PAYMENT_FAILED"
-            body = f"Payment {event.reference} failed: {event.reason}"
+            template = MESSAGE_TEMPLATES["en"][event_type]
+            body = template.format(
+                reference=event.reference,
+                amount=format(event.amount, ".2f"),
+                reason=event.reason,
+            )
         else:
             return
 
@@ -73,6 +82,7 @@ class NotificationListener:
             return
 
         notification = Notification(
+            id=uuid4(),
             payment_id=payment_id,
             channel=channel,
             event_type=event_type,
@@ -81,7 +91,8 @@ class NotificationListener:
             status="PENDING",
             attempt_count=0,
         )
-        self.repository.add(notification)
+        if not self.repository.add(notification):
+            return
         SendNotificationCommand(
             notification, destination, provider, self.repository, self.retry_scheduler
         ).execute()
