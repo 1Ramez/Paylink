@@ -9,7 +9,7 @@ import asyncio
 import logging
 import random
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -34,7 +34,7 @@ _customers = {
 
 
 class ControlRequest(BaseModel):
-    mode: str  # normal, slow, refuse, down
+    mode: Literal["normal", "slow", "refuse", "duplicate_callback", "down"]
     ms: int | None = None
     code: str | None = None
 
@@ -81,10 +81,8 @@ async def _apply_mode():
         await asyncio.sleep(_delay_ms / 1000)
 
     if _mode == "refuse":
-        raise HTTPException(
-            status_code=400,
-            detail={"success": False, "code": _refuse_code, "message": "Refused by control mode"},
-        )
+        return _refuse_code
+    return None
 
 
 @app.get("/health")
@@ -110,7 +108,11 @@ def control(request: ControlRequest) -> dict[str, str]:
 @app.post("/inquiry", response_model=InquiryResponse)
 async def inquiry(request: InquiryRequest) -> InquiryResponse:
     """Query bill amount for a meter number."""
-    await _apply_mode()
+    refusal_code = await _apply_mode()
+    if refusal_code:
+        return InquiryResponse(
+            success=False, code=refusal_code, message="Refused by control mode"
+        )
 
     customer = _customers.get(request.meter_number)
     if not customer:
@@ -130,7 +132,11 @@ async def inquiry(request: InquiryRequest) -> InquiryResponse:
 @app.post("/pay", response_model=PayResponse)
 async def pay(request: PayRequest) -> PayResponse:
     """Process a payment."""
-    await _apply_mode()
+    refusal_code = await _apply_mode()
+    if refusal_code:
+        return PayResponse(
+            success=False, code=refusal_code, message="Refused by control mode"
+        )
 
     # Check for duplicate
     if request.reference in _payments:
@@ -172,7 +178,9 @@ async def pay(request: PayRequest) -> PayResponse:
 @app.get("/status/{reference}", response_model=StatusResponse)
 async def status(reference: str) -> StatusResponse:
     """Query payment status."""
-    await _apply_mode()
+    refusal_code = await _apply_mode()
+    if refusal_code:
+        return StatusResponse(status="REFUSED", code=refusal_code, message="Refused by control mode")
 
     if reference not in _payments:
         return StatusResponse(status="NOT_FOUND", code="NOT_FOUND", message="Payment not found")

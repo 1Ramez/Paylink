@@ -130,6 +130,11 @@ class CatalogService:
         if not biller:
             raise BillerNotFound(biller_id=biller_id)
 
+        # Disabled billers must never expose services through the customer-facing
+        # listing, even when the caller requests inactive services for an admin view.
+        if not biller.active and not include_inactive:
+            return []
+
         if include_inactive:
             services = self._service_repo.list_all_by_biller(biller_id)
         else:
@@ -205,6 +210,7 @@ class CatalogService:
         if not biller:
             raise BillerNotFound(biller_id=biller_id)
 
+        _validate_amount_range(min_amount, max_amount)
         service_id = uuid4()
         fields = [
             ServiceInputField(
@@ -243,13 +249,28 @@ class CatalogService:
         if not service:
             raise ServiceNotFound(service_id)
 
+        candidate_min = min_amount if min_amount is not None else service.min_amount
+        candidate_max = max_amount if max_amount is not None else service.max_amount
+        _validate_amount_range(candidate_min, candidate_max)
+
         if name is not None:
             service.name = name
-        if min_amount is not None:
-            service.min_amount = min_amount
-        if max_amount is not None:
-            service.max_amount = max_amount
+        service.min_amount = candidate_min
+        service.max_amount = candidate_max
         if active is not None:
             service.active = active
 
         self._service_repo.save(service)
+
+
+def _validate_amount_range(min_amount: Decimal, max_amount: Decimal) -> None:
+    """Reject invalid bill amount bounds before persistence."""
+    from paylink.shared.errors import DomainError
+
+    if min_amount < Decimal("0") or max_amount < Decimal("0") or min_amount > max_amount:
+        raise DomainError(
+            "INVALID_AMOUNT_RANGE",
+            "Minimum amount must be non-negative and no greater than maximum amount.",
+            400,
+            {"min_amount": str(min_amount), "max_amount": str(max_amount)},
+        )

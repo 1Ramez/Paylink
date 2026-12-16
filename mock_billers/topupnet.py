@@ -10,7 +10,7 @@ import logging
 import random
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, BackgroundTasks
@@ -30,7 +30,7 @@ _payments: dict[str, dict[str, Any]] = {}
 
 
 class ControlRequest(BaseModel):
-    mode: str  # normal, slow, refuse, duplicate_callback, down
+    mode: Literal["normal", "slow", "refuse", "duplicate_callback", "down"]
     ms: int | None = None
     code: str | None = None
 

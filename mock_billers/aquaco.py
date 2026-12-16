@@ -8,7 +8,7 @@ import logging
 import random
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -33,7 +33,7 @@ _customers = {
 
 
 class ControlRequest(BaseModel):
-    mode: str  # normal, slow, refuse, down
+    mode: Literal["normal", "slow", "refuse", "duplicate_callback", "down"]
     ms: int | None = None
     code: str | None = None
 

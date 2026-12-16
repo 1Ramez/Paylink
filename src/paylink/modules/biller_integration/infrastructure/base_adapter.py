@@ -37,47 +37,49 @@ def with_timeout_and_error_handling(
                     f"{self.biller_code} {operation} connection failed: {e}",
                     extra={"biller_code": self.biller_code, "operation": operation},
                 )
-                return _refused_unavailable(self.biller_code)  # type: ignore
+                return _error_result(self.biller_code, operation, unavailable=True)  # type: ignore
             except httpx.TimeoutException as e:
                 logger.warning(
                     f"{self.biller_code} {operation} timeout: {e}",
                     extra={"biller_code": self.biller_code, "operation": operation},
                 )
-                return _timeout_result(self.biller_code)  # type: ignore
+                return _error_result(self.biller_code, operation)  # type: ignore
             except httpx.HTTPStatusError as e:
                 if e.response.status_code >= 500:
                     logger.warning(
                         f"{self.biller_code} {operation} server error: {e.response.status_code}",
                         extra={"biller_code": self.biller_code, "operation": operation},
                     )
-                    return _timeout_result(self.biller_code)  # type: ignore
+                    return _error_result(self.biller_code, operation)  # type: ignore
                 raise
             except Exception as e:
                 logger.exception(
                     f"{self.biller_code} {operation} unexpected error: {e}",
                     extra={"biller_code": self.biller_code, "operation": operation},
                 )
-                return _timeout_result(self.biller_code)  # type: ignore
+                return _error_result(self.biller_code, operation)  # type: ignore
 
         return wrapper
 
     return decorator
 
 
-def _refused_unavailable(biller_code: str) -> BillerResult:
-    return BillerResult(
-        status=BillerResultStatus.REFUSED,
-        code="BILLER_UNAVAILABLE",
-        reason=f"{biller_code} is currently unavailable. Please try again later.",
-    )
+def _error_result(biller_code: str, operation: str, unavailable: bool = False) -> BillerResult | InquiryResult:
+    """Build the operation's public result type for a transport failure."""
+    if unavailable:
+        code = "BILLER_UNAVAILABLE"
+        reason = f"{biller_code} is currently unavailable. Please try again later."
+        status = BillerResultStatus.REFUSED
+    else:
+        code = "TIMEOUT"
+        reason = f"{biller_code} did not respond in time. Please try again later."
+        status = BillerResultStatus.TIMEOUT
 
-
-def _timeout_result(biller_code: str) -> BillerResult:
-    return BillerResult(
-        status=BillerResultStatus.TIMEOUT,
-        code="TIMEOUT",
-        reason=f"{biller_code} did not respond in time. Your payment is being processed.",
-    )
+    if operation == "inquiry":
+        return InquiryResult(
+            success=False, bill_amount=None, details=None, code=code, reason=reason
+        )
+    return BillerResult(status=status, code=code, reason=reason)
 
 
 class BaseHttpAdapter:

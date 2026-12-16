@@ -26,10 +26,19 @@ class AdapterFactory:
     Adapters are created lazily and cached for the lifetime of the factory.
     """
 
-    def __init__(self, settings: "BillerSettings | None" = None) -> None:
-        """Initialize with optional settings (URLs, timeouts, etc.)."""
+    def __init__(self, settings: "BillerSettings | None" = None, rules_provider=None) -> None:
+        """Initialize URLs from settings and business numbers from RulesProvider."""
         self._settings = settings or _default_settings()
+        if rules_provider is None:
+            from paylink.modules.fees_commissions.api import default_rules_provider
+
+            rules_provider = default_rules_provider()
+        self._rules_provider = rules_provider
         self._adapters: dict[str, BillerAdapter] = {}
+
+    @property
+    def _timeout_seconds(self) -> int:
+        return self._rules_provider.current().biller_timeout_seconds
 
     def get_adapter(self, biller_code: str) -> BillerAdapter:
         """Get or create the adapter for a biller code.
@@ -54,7 +63,7 @@ class AdapterFactory:
             )
             return ElectroCoAdapter(
                 base_url=self._settings.electroco_url,
-                timeout=self._settings.timeout_seconds,
+                timeout=self._timeout_seconds,
             )
         elif biller_code == "AQUACO":
             from paylink.modules.biller_integration.infrastructure.aquaco import (
@@ -62,7 +71,7 @@ class AdapterFactory:
             )
             return AquaCoAdapter(
                 base_url=self._settings.aquaco_url,
-                timeout=self._settings.timeout_seconds,
+                timeout=self._timeout_seconds,
             )
         elif biller_code == "TOPUPNET":
             from paylink.modules.biller_integration.infrastructure.topupnet import (
@@ -70,7 +79,7 @@ class AdapterFactory:
             )
             return TopUpNetAdapter(
                 base_url=self._settings.topupnet_url,
-                timeout=self._settings.timeout_seconds,
+                timeout=self._timeout_seconds,
                 callback_url=self._settings.callback_url,
             )
         elif biller_code == "NETCO":
@@ -80,7 +89,7 @@ class AdapterFactory:
                 NetCoAdapter,
             )
             return NetCoAdapter(
-                timeout=self._settings.timeout_seconds,
+                timeout=self._timeout_seconds,
             )
         else:
             raise UnsupportedBillerError(biller_code)
@@ -99,12 +108,13 @@ class BillerSettings:
         aquaco_url: str = "http://localhost:8002",
         topupnet_url: str = "http://localhost:8003",
         callback_url: str = "http://localhost:8000/callbacks/topupnet",
-        timeout_seconds: int = 10,
+        timeout_seconds: int | None = None,
     ) -> None:
         self.electroco_url = electroco_url
         self.aquaco_url = aquaco_url
         self.topupnet_url = topupnet_url
         self.callback_url = callback_url
+        # Kept as an optional compatibility field; business timeout is read from RulesProvider.
         self.timeout_seconds = timeout_seconds
 
 
@@ -119,5 +129,5 @@ def _default_settings() -> BillerSettings:
         callback_url=os.environ.get(
             "PAYLINK_CALLBACK_URL", "http://localhost:8000/callbacks/topupnet"
         ),
-        timeout_seconds=10,
+        timeout_seconds=None,
     )
