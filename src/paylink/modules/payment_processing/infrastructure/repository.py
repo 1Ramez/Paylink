@@ -2,9 +2,11 @@
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from paylink.modules.payment_processing.api import StateChange
+from paylink.modules.payment_processing.application.pay_bill import DuplicatePayment
 from paylink.modules.payment_processing.domain.payment import Payment
 from paylink.modules.payment_processing.infrastructure.ids import uuid7
 from paylink.modules.payment_processing.infrastructure.models import (
@@ -20,7 +22,13 @@ class SqlPaymentRepository:
     def add(self, payment: Payment) -> None:
         """Insert a new payment with its whole history (unique reference and idempotency key)."""
         self.session.add(_row_of(payment))
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError as error:
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+            if constraint == "payment_initiator_idempotency_key":
+                raise DuplicatePayment(payment.idempotency_key) from error
+            raise
         self._insert_history(payment.id, payment.history)
 
     def lock_by_reference(self, reference: str) -> Payment | None:
