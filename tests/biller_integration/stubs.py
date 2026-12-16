@@ -40,10 +40,10 @@ class StubGateway:
 
 class StubIntegration(BillerIntegration):
     biller_code = "STUBCO"
-    gateway = StubGateway()
+    stub = StubGateway()
 
     def create_gateway(self, settings: BillerSettings) -> BillerGateway:
-        return self.gateway
+        return self.stub
 
 
 __all__ = ["BillerConnectionError", "StubGateway", "StubIntegration"]

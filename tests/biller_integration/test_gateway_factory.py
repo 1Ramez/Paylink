@@ -36,7 +36,7 @@ SETTINGS = {"STUBCO": BillerSettings("STUBCO", "http://stub")}
 
 
 def service_with(gateway: StubGateway, timeout: float = 1.0) -> BillerService:
-    StubIntegration.gateway = gateway
+    StubIntegration.stub = gateway
     registry = IntegrationRegistry([StubIntegration], SETTINGS)
     rules = FakeRulesProvider(BusinessRules(biller_timeout_seconds=timeout))
     return BillerService(registry, rules)
@@ -61,7 +61,7 @@ def test_unsupported_biller_is_refused_before_any_call():
 
 
 def test_registry_builds_each_gateway_once_and_wraps_it():
-    StubIntegration.gateway = StubGateway()
+    StubIntegration.stub = StubGateway()
     registry = IntegrationRegistry([StubIntegration], SETTINGS)
     gateway = registry.gateway("STUBCO", timeout_seconds=lambda: 1.0)
     assert isinstance(gateway, LoggingGateway)
