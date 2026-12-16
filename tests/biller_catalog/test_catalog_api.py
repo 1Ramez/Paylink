@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from paylink.main import app
 from paylink.modules.biller_catalog.domain.seed import (
@@ -122,7 +123,7 @@ def test_min_above_max_is_400(client):
     )
 
 
-def test_admin_endpoints_say_503_until_the_audit_log_is_available(session_factory):
+def test_without_override_admin_changes_are_written_to_the_real_audit_log(session_factory):
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     try:
         response = TestClient(app).post(
@@ -130,4 +131,9 @@ def test_admin_endpoints_say_503_until_the_audit_log_is_available(session_factor
         )
     finally:
         app.dependency_overrides.clear()
-    assert (response.status_code, response.json()["error"]["code"]) == (503, "AUDIT_UNAVAILABLE")
+    assert response.status_code == 201
+    with session_factory() as session:
+        action = session.execute(text(
+            "SELECT action FROM audit_log WHERE resource_id = :id"
+        ), {"id": response.json()["id"]}).scalar_one()
+    assert action == "BILLER_ADDED"
