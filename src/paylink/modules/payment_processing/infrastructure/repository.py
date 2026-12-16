@@ -30,6 +30,27 @@ class SqlPaymentRepository:
         ).scalar_one_or_none()
         return None if row is None else self._payment_of(row)
 
+    def by_idempotency_key(self, initiator_id: UUID, key: str) -> Payment | None:
+        row = self.session.execute(
+            select(PaymentRow).where(PaymentRow.initiator_id == initiator_id,
+                                     PaymentRow.idempotency_key == key)
+        ).scalar_one_or_none()
+        return None if row is None else self._payment_of(row)
+
+    def get(self, payment_id: UUID) -> Payment | None:
+        row = self.session.get(PaymentRow, payment_id)
+        return None if row is None else self._payment_of(row)
+
+    def list_for(self, user_id: UUID, limit: int, offset: int) -> list[Payment]:
+        """Payments the user paid or, as an agent, made; newest first."""
+        rows = self.session.execute(
+            select(PaymentRow)
+            .where((PaymentRow.payer_id == user_id) | (PaymentRow.agent_id == user_id))
+            .order_by(PaymentRow.created_at.desc(), PaymentRow.reference)
+            .limit(limit).offset(offset)
+        ).scalars().all()
+        return [self._payment_of(row) for row in rows]
+
     def save(self, payment: Payment) -> None:
         """Store the new state and append the history rows not stored yet."""
         row = self.session.get(PaymentRow, payment.id)

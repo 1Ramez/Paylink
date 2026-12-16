@@ -24,3 +24,36 @@ def results_dependencies(session: "Session") -> tuple:
     """(payments, wallet, fees, publisher, clock) for ApplyBillerResult."""
     return (SqlPaymentRepository(session), wallet_for(session), fees_for(session),
             event_publisher(), SystemClock())
+
+
+class LaterRequeries:
+    """Re-queries are found by the re-query job (application/requery.py), which scans Unknown
+    payments, so scheduling needs no storage of its own."""
+
+    def schedule(self, reference: str, biller_code: str) -> None:
+        return None
+
+
+def pay_bill_for(factory, billers=None, publisher=None, clock=None):
+    """The real PayBill: every unit of work opens its own session from `factory`."""
+    from contextlib import contextmanager
+
+    from paylink.modules.biller_catalog.api import catalog_for
+    from paylink.modules.biller_integration.api import default_billers
+    from paylink.modules.fraud_checks.api import fraud_service_for
+    from paylink.modules.payment_processing.application.pay_bill import PayBill, PaymentTools
+    from paylink.modules.payment_processing.infrastructure.activity import SqlPaymentActivity
+    from paylink.shared.db import unit_of_work
+
+    @contextmanager
+    def tools():
+        with unit_of_work(factory) as session:
+            activity = SqlPaymentActivity(session)
+            yield PaymentTools(
+                payments=SqlPaymentRepository(session), catalog=catalog_for(session),
+                fees=fees_for(session), wallet=wallet_for(session),
+                fraud=fraud_service_for(session, activity), activity=activity,
+            )
+
+    return PayBill(tools, billers or default_billers(), publisher or event_publisher(),
+                   clock or SystemClock(), LaterRequeries())

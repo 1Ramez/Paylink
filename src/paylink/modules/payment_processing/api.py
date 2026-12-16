@@ -20,7 +20,7 @@ PAYMENT_STATES = (
 FINAL_STATES = ("Completed", "Rejected", "Refunded")
 
 Outcome = Literal["PAID", "REFUSED"]
-Source = Literal["callback", "requery", "settlement"]
+Source = Literal["callback", "requery", "settlement", "direct"]
 
 
 @runtime_checkable
