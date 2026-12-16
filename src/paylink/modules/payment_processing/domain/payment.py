@@ -1,9 +1,12 @@
-"""The Payment aggregate and its life cycle (brief section 2.5). Simplest version."""
+"""The Payment aggregate (brief section 2.5). It delegates every life-cycle question to its
+current PaymentState object (State pattern, states.py)."""
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
 from paylink.modules.payment_processing.api import StateChange
+from paylink.modules.payment_processing.domain.states import STATES, PaymentState, state_named
 from paylink.shared.errors import DomainError
 
 
@@ -28,41 +31,36 @@ class Payment:
     history: list[StateChange] = field(default_factory=list)
 
     @classmethod
-    def initiate(cls, payment_id, reference, payer_id, agent_id, service_id, biller_code,
-                 bill_amount, fee_amount, at):
+    def initiate(
+        cls, payment_id: UUID, reference: str, payer_id: UUID, agent_id: UUID | None,
+        service_id: UUID, biller_code: str, bill_amount: Decimal, fee_amount: Decimal,
+        at: datetime,
+    ) -> "Payment":
         payment = cls(payment_id, reference, payer_id, agent_id, service_id, biller_code,
                       bill_amount, fee_amount, "Initiated")
         payment.history.append(StateChange(None, "Initiated", "Payment requested", at))
         return payment
 
     @property
-    def total_amount(self):
+    def current(self) -> PaymentState:
+        return state_named(self.state)
+
+    @property
+    def total_amount(self) -> Decimal:
         return self.bill_amount + self.fee_amount
 
     @property
-    def is_final(self):
-        return self.state in ("Completed", "Rejected", "Refunded")
+    def is_final(self) -> bool:
+        return self.current.is_final
 
     @property
-    def awaits_biller_result(self):
-        return self.state == "SentToBiller" or self.state == "Unknown"
+    def awaits_biller_result(self) -> bool:
+        return self.current.awaits_biller_result
 
-    def move_to(self, to_state, reason, at):
+    def move_to(self, to_state: str, reason: str, at: datetime) -> None:
         if not reason or not reason.strip():
             raise ValueError("a state change needs a reason")
-        if self.state == "Initiated":
-            ok = to_state == "FundsHeld" or to_state == "Rejected"
-        elif self.state == "FundsHeld":
-            ok = to_state == "SentToBiller"
-        elif self.state == "SentToBiller":
-            ok = to_state == "Completed" or to_state == "Failed" or to_state == "Unknown"
-        elif self.state == "Unknown":
-            ok = to_state == "Completed" or to_state == "Failed"
-        elif self.state == "Failed":
-            ok = to_state == "Refunded"
-        else:
-            ok = False
-        if not ok:
+        if to_state not in STATES or not self.current.can_move_to(to_state):
             raise IllegalTransition(self.state, to_state)
         self.history.append(StateChange(self.state, to_state, reason, at))
         self.state = to_state
