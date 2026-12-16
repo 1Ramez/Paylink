@@ -9,8 +9,12 @@ from pydantic import BaseModel, Field
 from paylink.modules.biller_catalog.api import catalog_for
 from paylink.modules.biller_integration.api import Billers
 from paylink.modules.biller_integration.application.inquiry import InquireBill
-from paylink.modules.biller_integration.routes.dependencies import get_billers, get_clock, get_fees
-from paylink.modules.fees_commissions.api import Fees
+from paylink.modules.biller_integration.routes.dependencies import (
+    FeesFactory,
+    get_billers,
+    get_clock,
+    get_fees_factory,
+)
 from paylink.shared.auth import CurrentActor
 from paylink.shared.clock import Clock
 from paylink.shared.db import SessionFactory, get_session_factory, unit_of_work
@@ -45,13 +49,13 @@ def inquire(
     actor: CurrentActor,
     factory: Annotated[SessionFactory, Depends(get_session_factory)],
     billers: Annotated[Billers, Depends(get_billers)],
-    fees: Annotated[Fees, Depends(get_fees)],
+    fees: Annotated[FeesFactory, Depends(get_fees_factory)],
     clock: Annotated[Clock, Depends(get_clock)],
 ) -> InquiryResponse:
     """Ask the biller what is owed; answers 404 BILL_NOT_FOUND, 503 BILLER_UNAVAILABLE or
     504 BILLER_TIMEOUT when the biller cannot answer. Nothing is held or charged."""
     with unit_of_work(factory) as session:
-        quote = InquireBill(catalog_for(session), billers, fees, clock).execute(
+        quote = InquireBill(catalog_for(session), billers, fees(session), clock).execute(
             body.service_id, body.input_values, body.amount
         )
     return InquiryResponse(
