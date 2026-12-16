@@ -62,6 +62,7 @@ class PaymentTools:
     wallet: Wallet
     fraud: FraudService
     activity: Any = None
+    requeries: "RequeryScheduler | None" = None
 
 
 @dataclass(frozen=True)
@@ -107,13 +108,12 @@ class _Collecting:
 class PayBill:
     def __init__(
         self, unit_of_work: Callable[[], AbstractContextManager[PaymentTools]], billers: Billers,
-        publisher: EventPublisher, clock: Clock, requeries: RequeryScheduler,
+        publisher: EventPublisher, clock: Clock,
     ) -> None:
         self.unit_of_work = unit_of_work
         self.billers = billers
         self.publisher = publisher
         self.clock = clock
-        self.requeries = requeries
 
     def execute(
         self, actor: Actor, idempotency_key: str, service_id: UUID,
@@ -188,11 +188,11 @@ class PayBill:
                 tools.payments.save(payment)
                 events.publish(PaymentUnknown(payment.id, reference, payment.payer_id,
                                               biller_code, payment.bill_amount, now))
+                if tools.requeries is not None:
+                    tools.requeries.schedule(reference, biller_code)
             payment = tools.payments.lock_by_reference(reference)
         for event in events.events:  # only after the commit succeeded
             self.publisher.publish(event)
-        if payment.state == "Unknown":
-            self.requeries.schedule(reference, biller_code)
         return PaymentOutcome.of(payment)
 
 

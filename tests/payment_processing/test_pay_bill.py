@@ -59,10 +59,11 @@ class World:
             return PaymentTools(
                 payments=payments, catalog=self.catalog, fees=self.fees, wallet=self.wallet,
                 fraud=default_chain(self.accounts, payments, rules, clock), activity=payments,
+                requeries=self.requeries,
             )
 
         self.pay_bill = PayBill(in_memory_uow(self.payments, tools), self.billers,
-                                self.publisher, clock, self.requeries)
+                                self.publisher, clock)
 
     def pay(self, key=None, service=ELECTROCO_SERVICE_ID, amount="350.00", actor=None,
             customer_id=None, inputs=None):

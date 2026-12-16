@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from paylink.events.factory import create_event_bus
 from paylink.modules.accounts_wallet.api import wallet_for
-from paylink.modules.fees_commissions.api import fees_for
+from paylink.modules.fees_commissions.api import default_rules_provider, fees_for
 from paylink.modules.payment_processing.infrastructure.repository import SqlPaymentRepository
 from paylink.shared.clock import SystemClock
 
@@ -26,14 +26,6 @@ def results_dependencies(session: "Session") -> tuple:
             event_publisher(), SystemClock())
 
 
-class LaterRequeries:
-    """Re-queries are found by the re-query job (application/requery.py), which scans Unknown
-    payments, so scheduling needs no storage of its own."""
-
-    def schedule(self, reference: str, biller_code: str) -> None:
-        return None
-
-
 def pay_bill_for(factory, billers=None, publisher=None, clock=None):
     """The real PayBill: every unit of work opens its own session from `factory`."""
     from contextlib import contextmanager
@@ -43,7 +35,10 @@ def pay_bill_for(factory, billers=None, publisher=None, clock=None):
     from paylink.modules.fraud_checks.api import fraud_service_for
     from paylink.modules.payment_processing.application.pay_bill import PayBill, PaymentTools
     from paylink.modules.payment_processing.infrastructure.activity import SqlPaymentActivity
+    from paylink.modules.payment_processing.infrastructure.requeries import SqlRequeries
     from paylink.shared.db import unit_of_work
+
+    clock = clock or SystemClock()
 
     @contextmanager
     def tools():
@@ -53,7 +48,7 @@ def pay_bill_for(factory, billers=None, publisher=None, clock=None):
                 payments=SqlPaymentRepository(session), catalog=catalog_for(session),
                 fees=fees_for(session), wallet=wallet_for(session),
                 fraud=fraud_service_for(session, activity), activity=activity,
+                requeries=SqlRequeries(session, default_rules_provider(), clock),
             )
 
-    return PayBill(tools, billers or default_billers(), publisher or event_publisher(),
-                   clock or SystemClock(), LaterRequeries())
+    return PayBill(tools, billers or default_billers(), publisher or event_publisher(), clock)
