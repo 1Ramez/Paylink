@@ -147,6 +147,24 @@ class Wallet(Protocol):
         ...
 
 
+@runtime_checkable
+class AdminAudit(Protocol):
+    """Records an ADMINISTRATIVE action in audit_log in the caller's transaction (FR-25).
+    The actor is bound by audit_for. Used by the Biller Catalog admin endpoints (M3)."""
+
+    def record(self, action: str, reason: str, resource_type: str, resource_id: UUID) -> None:
+        ...
+
+
+def audit_for(session: "Session", actor: "Actor | None") -> AdminAudit:
+    """The audit log for another module's admin actions, writing in the caller's session."""
+    from paylink.modules.accounts_wallet.application.admin_audit import AdminAuditLog
+    from paylink.modules.accounts_wallet.domain.audit import AuditActor
+    from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
+
+    return AdminAuditLog(DatabaseAuditLogger(session), AuditActor.from_actor(actor))
+
+
 def wallet_for(session: "Session", actor: "Actor | None" = None) -> Wallet:
     """The real Wallet, working in the caller's session (its unit of work).
 

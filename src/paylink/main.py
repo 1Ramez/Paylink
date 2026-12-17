@@ -24,16 +24,24 @@ def register_routers(app: FastAPI) -> None:
     public interface, already uses that name):
 
         from paylink.modules.accounts_wallet.routes import routers as accounts_wallet
+    from paylink.modules.biller_catalog.routes import routers as biller_catalog
+    from paylink.modules.biller_integration.routes import routers as biller_integration
         for router in accounts_wallet:
             app.include_router(router)
 
     Keep one block per module so members do not edit the same lines.
     """
     from paylink.modules.accounts_wallet.routes import routers as accounts_wallet
+    from paylink.modules.biller_catalog.routes import routers as biller_catalog
+    from paylink.modules.biller_integration.routes import routers as biller_integration
     from paylink.modules.notifications.routes import routers as notifications
     from paylink.modules.reconciliation.routes import routers as reconciliation
 
     for router in accounts_wallet:
+        app.include_router(router)
+    for router in biller_catalog:
+        app.include_router(router)
+    for router in biller_integration:
         app.include_router(router)
     for router in notifications:
         app.include_router(router)
