@@ -83,3 +83,24 @@ class PaymentStateHistoryRow(Base):
     to_state: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(String(500))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentRequeryRow(Base):
+    """One re-query command of an Unknown payment (attempt 1..3, US-12). Statuses: PENDING,
+    RUNNING (claimed by a runner), ANSWERED, NO_ANSWER, CANCELLED (finished another way)."""
+
+    __tablename__ = "payment_requery"
+    __table_args__ = (
+        UniqueConstraint("payment_id", "attempt", name="payment_requery_attempt_key"),
+        CheckConstraint("attempt BETWEEN 1 AND 10", name="payment_requery_attempt_ck"),
+        CheckConstraint(
+            "status IN ('PENDING', 'RUNNING', 'ANSWERED', 'NO_ANSWER', 'CANCELLED')",
+            name="payment_requery_status_ck"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    payment_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("payment.id"))
+    attempt: Mapped[int] = mapped_column(Integer)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(10))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

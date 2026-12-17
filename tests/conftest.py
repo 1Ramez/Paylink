@@ -48,6 +48,7 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "integration: needs PostgreSQL via TEST_DATABASE_URL (skipped when unset)"
     )
+    config.addinivalue_line("markers", "slow: takes several seconds (real timeouts)")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

@@ -89,9 +89,17 @@ def default_rules_provider() -> RulesProvider:
     return StaticRulesProvider()
 
 
+def rules_for(session: "Session") -> RulesProvider:
+    """The rules in the app_setting table (FR-24), read at each current() in the caller's session.
+    Use it wherever a session exists; default_rules_provider() stays for code with none."""
+    from paylink.modules.fees_commissions.infrastructure.settings import SessionRulesProvider
+
+    return SessionRulesProvider(session)
+
+
 def fees_for(session: "Session") -> Fees:
     """The real Fees (versioned fee_rule rows and promotions), reading in the caller's session."""
     from paylink.modules.fees_commissions.application.fees import FeesService
     from paylink.modules.fees_commissions.infrastructure.repository import SqlFeeRepository
 
-    return FeesService(SqlFeeRepository(session), default_rules_provider())
+    return FeesService(SqlFeeRepository(session), rules_for(session))

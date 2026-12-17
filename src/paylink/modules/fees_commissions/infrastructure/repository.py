@@ -59,3 +59,14 @@ class SqlFeeRepository:
         self.session.add(row)
         self.session.flush()
         return row.id
+
+    def all_rules(self) -> list[FeeRuleRow]:
+        return list(self.session.execute(
+            select(FeeRuleRow).order_by(FeeRuleRow.service_id, FeeRuleRow.version)).scalars())
+
+    def set_promotion_active(self, promotion_id: UUID, active: bool) -> PromotionRow | None:
+        row = self.session.get(PromotionRow, promotion_id, with_for_update=True)
+        if row is not None:
+            row.active = active
+            self.session.flush()
+        return row
