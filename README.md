@@ -4,7 +4,7 @@ Bill-payment and wallet backend (Python 3.12, FastAPI, PostgreSQL). Year Work Pr
 
 Customers pay utility bills (electricity, water, mobile, internet) from a digital wallet. Phase 2 adds the working system: accounts and a double-entry wallet, fees, the biller catalog and three biller integrations (with mock billers), payments with fraud checks, re-queries, notifications and reconciliation.
 
-## Run it (two commands)
+## Start the stack
 
 Docker Desktop (or Docker Engine) must be running.
 
@@ -13,14 +13,20 @@ git clone https://github.com/1Ramez/Paylink.git
 cd Paylink && docker compose up --build
 ```
 
-Then check:
+Check services and endpoints:
 
-- Health check: http://localhost:8000/health returns `{"status":"ok"}`
-- API documentation (OpenAPI): http://localhost:8000/docs
+- `docker compose ps` shows service state and health.
+- When the app is healthy, its health endpoint is http://localhost:8000/health and its API docs are
+  http://localhost:8000/docs.
+- Mock biller health checks use ports 8101 (ElectroCo), 8102 (AquaCo) and 8103 (TopUpNet).
+- RabbitMQ management UI: http://localhost:15672 (`paylink` / `paylink-local` local defaults).
 
-Stop it with `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the database volume.
+Stop it with `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the database, broker,
+and settlement data.
 
-The compose file works without any configuration. To change the database credentials, copy `.env.example` to `.env` and edit it (never commit a real `.env`).
+The Compose file works without configuration. To change local database or broker credentials, copy
+`.env.example` to `.env` and edit it (never commit a real `.env`). These defaults are for local
+development only.
 
 ## Demo accounts (auth stub)
 
@@ -37,15 +43,8 @@ Customers register with `POST /customers` (no headers) and then use the returned
 
 ## Try a payment (5 minutes)
 
-The mock billers are not in `docker-compose.yml` yet (Member 4). Until they are, start the
-ElectroCo mock next to the app:
-
-```bash
-ELECTROCO_LATENCY_MS=0 uvicorn mock_billers.electroco:app --port 9001   # AquaCo 9002, TopUpNet 9003
-```
-
-The app finds the mocks through `ELECTROCO_URL`, `AQUACO_URL` and `TOPUPNET_URL` (defaults
-`http://localhost:9001`, `:9002` and `:9003`). Then, with curl or the Swagger page at
+The three real mock billers start with the stack. The app reaches them at their Compose service
+names; from the host, their health checks use ports 8101, 8102 and 8103. Use curl or Swagger at
 http://localhost:8000/docs:
 
 ```bash
@@ -72,11 +71,11 @@ curl -s localhost:8000/wallets/me/transactions "${H[@]}"
 ```
 
 **Make a biller misbehave** (hard cases):
-- `curl -X POST localhost:9001/_control -d '{"mode": "slow", "delay_ms": 12000}'`: the payment
+- `curl -X POST localhost:8101/_control -H 'Content-Type: application/json' -d '{"mode": "slow", "delay_ms": 12000}'`: the payment
   becomes Unknown and is re-queried.
-- `{"mode": "refuse", "code": "40"}`: the payment is Failed, then Refunded.
-- `{"mode": "down"}`: the biller is unreachable.
-- `{"mode": "normal"}` puts it back.
+- Send `{"mode": "refuse", "code": "40"}` to `http://localhost:8101/_control` to refuse payments.
+- Send `{"mode": "down"}` to `http://localhost:8101/_control` to make the biller unavailable.
+- Send `{"mode": "normal"}` to restore it. AquaCo and TopUpNet controls use ports 8102 and 8103.
 
 **Re-queries** of Unknown payments run in a worker:
 `python -m paylink.modules.payment_processing.requery_worker`.
@@ -140,18 +139,22 @@ container runs it on start). See `docs/api-conventions.md` for how to add a migr
 
 ## CI
 
-The workflow `.github/workflows/ci.yml` has one job, `build-test`. It runs on every push and pull request and does the following:
+The workflow `.github/workflows/ci.yml` has two jobs. `build-test` runs on every push and pull request and:
 
 1. installs the dependencies,
 2. lints with `ruff check .`,
 3. runs the tests with coverage and fails below 70% on the domain modules (`src/paylink/modules`),
 4. builds the Docker image.
 
+`deploy` runs on `main` after `build-test` on a self-hosted Linux runner with Docker; it runs
+`scripts/deploy.sh` (full stack, health checks on the app and the three mock billers) and rolls back with
+`scripts/rollback.sh` if a health check fails. See `docs/deployment/local-deploy.md`.
+
 ## Project structure
 
 ```
 .github/
-  workflows/ci.yml            CI pipeline (job: build-test)
+  workflows/ci.yml            CI pipeline (jobs: build-test, deploy on main)
   pull_request_template.md
 alembic.ini, migrations/      Alembic (one branch per module, versions in each module)
 docs/
@@ -171,8 +174,11 @@ src/paylink/
                               payment_processing, biller_integration, fees_commissions,
                               notifications, fraud_checks, reconciliation)
 tests/                        unit and integration tests
-Dockerfile
-docker-compose.yml            app + PostgreSQL 16
+scripts/                      deploy.sh (local deploy + health) and rollback.sh (previous images)
+mock_billers/                 three protocol-faithful mock billers
+Dockerfile                    FastAPI app image
+Dockerfile.worker             Notifications/Reconciliation worker image
+docker-compose.yml            app, PostgreSQL 16, RabbitMQ, workers and mock billers
 ```
 
 ## Design diagrams

@@ -45,9 +45,11 @@ class Notification(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    payment_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("payment.id", name="fk_notification_payment_id")
-    )
+    # Cross-module reference (payment is owned by payment_processing, ADR 0002). The database
+    # FK lives in migration notifications_0001; the ORM column is a plain UUID because each
+    # module has its own SQLAlchemy metadata and SQLAlchemy cannot resolve another module's
+    # table when this module flushes on its own (the notifications worker).
+    payment_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     channel: Mapped[str] = mapped_column(String(10))
     event_type: Mapped[str] = mapped_column(String(30))
     template_code: Mapped[str] = mapped_column(String(50))

@@ -42,9 +42,10 @@ class SettlementFile(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    biller_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("biller.id", name="fk_settlement_file_biller_id")
-    )
+    # Cross-module reference (biller is owned by biller_catalog, ADR 0002): the database FK
+    # lives in migration reconciliation_0001; the ORM column stays a plain UUID because each
+    # module has its own SQLAlchemy metadata.
+    biller_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     business_date: Mapped[date] = mapped_column(Date)
     file_name: Mapped[str] = mapped_column(String(255))
     received_at: Mapped[datetime] = mapped_column(
@@ -106,9 +107,9 @@ class ReconciliationDifference(Base):
     report_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("reconciliation_report.id", name="fk_reconciliation_difference_report_id")
     )
-    payment_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("payment.id", name="fk_reconciliation_difference_payment_id"), nullable=True
-    )
+    # Cross-module reference (payment is owned by payment_processing, ADR 0002): the database
+    # FK lives in migration reconciliation_0001; the ORM column stays a plain UUID.
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     settlement_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("settlement_entry.id", name="fk_reconciliation_difference_entry_id"),
         nullable=True,

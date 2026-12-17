@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import String, bindparam, select, text
 from sqlalchemy.orm import Session
 
 from paylink.modules.reconciliation.application.reconciler import (
@@ -104,7 +104,7 @@ class SqlReconciliationRepository:
                   AND (:biller_code IS NULL OR biller.code = :biller_code)
                 ORDER BY biller.code
                 """
-            ),
+            ).bindparams(bindparam("biller_code", type_=String)),
             {"business_date": business_date, "biller_code": biller_code},
         ).mappings().all()
 

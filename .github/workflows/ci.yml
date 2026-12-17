@@ -36,3 +36,21 @@ jobs:
         run: pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70
       - name: Build Docker image    # 6. check the image builds
         run: docker build -t paylink:ci .
+
+  deploy:                           # local deploy on main: full stack, health checks, rollback note
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux]   # team laptop/runner with Docker: no cloud deployment in the course
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy the stack and check health
+        run: bash scripts/deploy.sh
+      - name: Health check (app + mock billers)
+        run: |
+          curl -fsS --max-time 5 http://localhost:8000/health
+          curl -fsS --max-time 5 http://localhost:8101/health
+          curl -fsS --max-time 5 http://localhost:8102/health
+          curl -fsS --max-time 5 http://localhost:8103/health
+      - name: Rollback on failure
+        if: failure()
+        run: bash scripts/rollback.sh
