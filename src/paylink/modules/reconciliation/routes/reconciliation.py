@@ -38,11 +38,9 @@ class RunRequest(BaseModel):
 
 
 def get_payment_query() -> PaymentQuery:
-    raise DomainError(
-        "PAYMENT_QUERY_UNAVAILABLE",
-        "Payment Processing has not registered its PaymentQuery implementation.",
-        503,
-    )
+    from paylink.modules.payment_processing.api import payment_query_for_worker
+
+    return payment_query_for_worker()
 
 
 def get_settlement_path(biller_code: str, business_date: date) -> Path:

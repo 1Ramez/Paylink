@@ -18,6 +18,18 @@ def test_every_module_has_its_own_branch_and_one_head():
     assert len(script.get_bases()) == len(MODULES)
 
 
+def test_notification_and_reconciliation_revisions_depend_on_owner_tables():
+    script = ScriptDirectory.from_config(alembic_config())
+
+    notification_dependencies = script.get_revision("notifications_0001").dependencies
+    reconciliation_dependencies = script.get_revision("reconciliation_0001").dependencies
+    assert notification_dependencies == "payment_processing_0001"
+    assert set(reconciliation_dependencies) == {
+        "payment_processing_0001",
+        "biller_catalog_0001",
+    }
+
+
 @pytest.mark.integration
 def test_upgrade_heads_reaches_one_head_per_module(engine):
     script = ScriptDirectory.from_config(alembic_config())

@@ -12,8 +12,7 @@ from alembic import op
 revision: str = "reconciliation_0001"
 down_revision: str | Sequence[str] | None = "reconciliation_0000"
 branch_labels: str | Sequence[str] | None = None
-# TODO: depend on M2's payment and M3's biller table revisions before applying this migration.
-depends_on: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = ("payment_processing_0001", "biller_catalog_0001")
 
 
 def upgrade() -> None:
