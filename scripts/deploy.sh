@@ -1,25 +1,42 @@
 #!/usr/bin/env bash
-# Deploy the full PayLink stack locally and verify its health.
-# Run from the repository root. Needs Docker with the compose plugin.
+# Deploy the full PayLink stack locally for one commit SHA.
+# Run from the repository root: scripts/deploy.sh <commit-sha>
+# Records the SHA as the current deploy and keeps the previous SHA for rollback.sh.
 set -euo pipefail
 
-PROJECT="${COMPOSE_PROJECT:-paylink-local}"
-SERVICES=(app notifications-worker reconciliation-worker mock-biller-electroco mock-biller-aquaco mock-biller-topupnet)
+if [ "$#" -ne 1 ] || [ -z "${1:-}" ]; then
+  echo "Usage: $0 <commit-sha>" >&2
+  exit 2
+fi
 
-# 1. Remember the images that are running now so rollback.sh can restore them.
+SHA="$1"
+PROJECT="${COMPOSE_PROJECT:-paylink-local}"
+STATE_DIR="${STATE_DIR:-${HOME}/.paylink-deploy}"
+SERVICES=(
+  app
+  notifications-worker
+  reconciliation-worker
+  mock-biller-electroco
+  mock-biller-aquaco
+  mock-biller-topupnet
+)
+
+mkdir -p "${STATE_DIR}"
+
+echo "Deploying commit ${SHA} (project ${PROJECT})..."
+docker compose -p "${PROJECT}" up -d --build
+
+# Tag every built image with the commit SHA so rollback can restore it.
 for service in "${SERVICES[@]}"; do
   image="${PROJECT}-${service}"
-  if docker image inspect "${image}:latest" >/dev/null 2>&1; then
-    docker tag "${image}:latest" "${image}:previous"
-  fi
+  docker tag "${image}:latest" "${image}:${SHA}"
+  echo "Tagged ${image}:${SHA}"
 done
 
-# 2. Build and start the whole stack; --wait fails if any health check does not pass.
-docker compose -p "${PROJECT}" up -d --build --wait
+# Remember the advance only after the build and start succeeded; the old SHA becomes previous.
+if [ -f "${STATE_DIR}/current_sha" ]; then
+  cp "${STATE_DIR}/current_sha" "${STATE_DIR}/previous_sha"
+fi
+echo "${SHA}" > "${STATE_DIR}/current_sha"
 
-# 3. Health checks: app and the three mock billers.
-curl -fsS --max-time 5 http://localhost:8000/health
-for port in 8101 8102 8103; do
-  curl -fsS --max-time 5 "http://localhost:${port}/health"
-done
-echo "Deploy ok"
+echo "Deploy started for ${SHA}. Run scripts/healthcheck.sh to check the stack."

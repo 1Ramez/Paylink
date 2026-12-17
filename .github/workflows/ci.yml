@@ -3,10 +3,10 @@ name: CI
 on: [push, pull_request]            # run on every push and every pull request
 
 jobs:
-  build-test:                       # exact name: used later as the required check on main
+  build-test:                       # exact name: required status check on main
     runs-on: ubuntu-latest
     services:
-      postgres:                     # PostgreSQL 16 for the integration tests (M1 Step 1)
+      postgres:                     # PostgreSQL 16 for the database tests
         image: postgres:16
         env:
           POSTGRES_USER: paylink
@@ -32,25 +32,30 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Lint                  # 4. style and error checks
         run: ruff check .
-      - name: Test with coverage    # 5. run tests (integration ones on Postgres), 70% gate on domain logic
-        run: pytest --cov=src/paylink/modules --cov-report=term-missing --cov-fail-under=70
-      - name: Build Docker image    # 6. check the image builds
-        run: docker build -t paylink:ci .
+      - name: Test with coverage    # 5. all tests on Postgres, 70% gate on domain logic, XML report
+        run: >-
+          pytest --cov=src/paylink/modules --cov-report=term-missing
+          --cov-report=xml:coverage.xml --cov-fail-under=70
+      - name: Upload coverage report  # 6. keep coverage.xml as a workflow artifact (also on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+      - name: Build every Docker image  # 7. app, workers and mock billers
+        run: docker compose build
 
-  deploy:                           # local deploy on main: full stack, health checks, rollback note
+  deploy:                           # local deploy on main on the self-hosted runner
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux]   # team laptop/runner with Docker: no cloud deployment in the course
+    runs-on: [self-hosted, linux]
     steps:
       - uses: actions/checkout@v4
-      - name: Deploy the stack and check health
-        run: bash scripts/deploy.sh
-      - name: Health check (app + mock billers)
-        run: |
-          curl -fsS --max-time 5 http://localhost:8000/health
-          curl -fsS --max-time 5 http://localhost:8101/health
-          curl -fsS --max-time 5 http://localhost:8102/health
-          curl -fsS --max-time 5 http://localhost:8103/health
-      - name: Rollback on failure
-        if: failure()
+      - name: Deploy the stack (tag images with the commit SHA)
+        run: bash scripts/deploy.sh "${GITHUB_SHA}"
+      - name: Health check (poll /health every 5 s for up to 120 s)
+        id: healthcheck
+        run: bash scripts/healthcheck.sh
+      - name: Rollback to the previous commit on failure
+        if: failure() && steps.healthcheck.outcome == 'failure'
         run: bash scripts/rollback.sh

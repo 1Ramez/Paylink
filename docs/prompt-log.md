@@ -86,6 +86,7 @@ Rules:
 | M4-14 | 2026-12-16 | Member 4 | Phase 2 Step 6 (event-broker architecture decision) | Copilot Chat, model not recorded | Structured architecture-decision prompt comparing RabbitMQ, Redis Streams and the in-process bus across durability, acknowledgements/retries, dead letters, Compose operations, Python client maturity and two-consumer fit; requested Context, Options, Decision and Consequences, with uncertainties stated. Full text: M4-14 below. | Created `docs/adr/0001-event-driven-broker.md`, comparing all three options and recommending RabbitMQ for broker-enabled deployments while retaining the in-process bus for local use and tests. | Used as the basis for the Step 6 implementation. The ADR remains Proposed; live broker behavior and Python 3.12 deployment compatibility have not been verified. |
 | M4-15 | 2026-12-16 | Member 4 | Phase 2 Step 6 (RabbitMQ bus and workers) | Copilot Chat, model not recorded | Structured implementation prompt requesting a broker-backed event bus, JSON event serialization, durable consumer queues, manual ack, retry/DLQ handling, separate worker entrypoints, settings, and fake-channel tests. Full text: M4-15 below. The ADR recommendation resolved the broker choice to RabbitMQ. | Added Pika-backed `BrokerEventBus`, factory/settings, Notifications and Reconciliation worker entrypoints, Reconciliation event wiring, and focused tests. | Implemented and locally verified: full suite 145 passed, 62 skipped; Ruff, compileall and worker imports passed. Retries are three after the initial attempt, then DLQ. Live RabbitMQ testing is pending; M2 still needs to wire the publisher and expose `payment_query_for_worker()`, and notification provider retries use in-memory timers. |
 | M4-16 | 2026-12-17 | Member 4 | Phase 2 Step 7 (full Compose stack) | Claude Code | Senior DevOps engineer prompt: Dockerfile (app), Dockerfile.worker and the complete docker-compose.yml with db, broker, app, notifications-worker, reconciliation-worker and three mock billers; healthchecks, depends_on service_healthy, named volumes, local defaults, `alembic upgrade heads` before uvicorn. Full text: M4-16 below. | Six images (app, worker, three mock billers) started with `docker compose up -d --build --wait` under RabbitMQ; app reaches the mocks on port 9000 inside the network, host ports 8101-8103. | Fixed: the first run caught three real bugs the unit tests missed: `httpx` was only in requirements-dev.txt so the app image failed to import the biller adapters; ORM cross-module ForeignKeys (`notification.payment_id`, `settlement_file.biller_id`, `reconciliation_difference.payment_id`) crashed the workers because each module has its own metadata; PostgreSQL typed-parameter error on `:biller_code IS NULL`. All fixed; stack verified end-to-end (payment completes, SMS and push delivered through RabbitMQ, refund path, reconciliation API and reports). |
+| M4-17 | 2026-12-17 | Member 4 | Phase 2 Step 8 (CI deploy workflow) | Claude Code | DevOps engineer prompt: update `.github/workflows/ci.yml` (build-test adds postgres:16 service, runs all tests, publishes the coverage artifact, builds every image with `docker compose build`; deploy on main, needs build-test, self-hosted, tags images with the commit SHA, runs `scripts/healthcheck.sh` polling `/health` every 5 s for up to 120 s, rolls back on failure), `scripts/rollback.sh` redeploying the previous commit SHA from a file on the runner, and `docs/deployment.md`. Full text: M4-17 below. | Updated the workflow (build-test + deploy with SHA image tags, healthcheck and rollback), added `scripts/healthcheck.sh` and commit-SHA state in `scripts/rollback.sh`, wrote `docs/deployment.md` and the reference in the README. | Accepted: the workflow has `build-test` (postgres:16 service, all tests with the 70% gate, `coverage.xml` uploaded as the `coverage-report` artifact even on failure, `docker compose build` for every image) and `deploy` (main only, `needs: build-test`, `[self-hosted, linux]`, tag images with `${GITHUB_SHA}`, `scripts/healthcheck.sh` polling `/health` every 5 s for up to 120 s, `scripts/rollback.sh` when the health check fails). Rollback uses the previous SHA in `~/.paylink-deploy/previous_sha`, recreates the stack without rebuilding and re-runs the health check. Scripts tested against Docker: deploy tagged every image with the SHA and recorded `current_sha`/`previous_sha`; rollback restored the previous tags and re-checked health; a closed port made the health check exit 1 after 120 s; `deploy.sh` without a SHA exits 2. `actions/checkout@v4`, `actions/setup-python@v5`, `actions/upload-artifact@v4` are the pinned majors used (checkout/setup-python already worked in the earlier runs; upload-artifact v4 is the current major). docs/deployment.md replaces the Step 7 local-deploy note; the README links to it. The workflow itself was not run on GitHub from here (no self-hosted runner in this session). |
 
 
 ## Full prompts (Member 1)
@@ -1459,5 +1460,39 @@ requirements.txt; cross-module ORM ForeignKeys replaced by plain UUID columns (t
 a PostgreSQL bind-parameter type fix in the reconciliation repository. Added CI `deploy` job (main, self-hosted),
 `scripts/deploy.sh` and `scripts/rollback.sh` with health checks and documented rollback
 (`docs/deployment/local-deploy.md`).
+</details>
+
+<details>
+<summary>M4-17: Phase 2 Step 8 (CI deploy workflow)</summary>
+
+```text
+ROLE
+You are a DevOps engineer who writes GitHub Actions workflows.
+
+CONTEXT- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.- All money uses exact Decimal, never float.- The repository has .github/workflows/ci.yml with one job named exactly "build-test" (it is a required status check
+  on main): checkout, setup-python 3.12 with pip cache, install requirements-dev.txt, ruff check ., pytest with
+  --cov=src/paylink/modules --cov-fail-under=70, docker build.- The stack is started with docker compose (app, db, broker, two workers, three mock billers).
+
+TASK
+Update the workflow:
+1. build-test (GitHub-hosted): add a postgres:16 service for the database tests, run all tests, publish the coverage
+   report as an artifact, and build every image with docker compose build. Keep the job name build-test.
+2. deploy (only on pushes to main, needs build-test, runs-on self-hosted): tag images with the commit SHA, run
+   docker compose up -d --build, run scripts/healthcheck.sh (poll GET /health every 5 s for up to 120 s), and if it
+   fails run scripts/rollback.sh.
+3. scripts/rollback.sh: redeploy the previous commit SHA stored in a file on the runner, then run the health check.
+4. docs/deployment.md: how a deploy works, how to run the rollback by hand, and how to check the stack is healthy.
+
+CONSTRAINTS- No secrets in the repository. Official actions at a pinned major version; say if you are unsure about a version.- Bash scripts must stop on errors and print clear messages.- Do not add a deployment target other than Docker Compose on the self-hosted runner.
+
+OUTPUT FORMAT
+Each file in its own code block with its path as the heading, then where to see each job run in GitHub and what to do
+when the health check fails.
+```
+
+Result: see the Verdict column above.
 </details>
 

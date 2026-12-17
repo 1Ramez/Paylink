@@ -143,12 +143,15 @@ The workflow `.github/workflows/ci.yml` has two jobs. `build-test` runs on every
 
 1. installs the dependencies,
 2. lints with `ruff check .`,
-3. runs the tests with coverage and fails below 70% on the domain modules (`src/paylink/modules`),
-4. builds the Docker image.
+3. runs all tests against a `postgres:16` service with coverage and fails below 70% on the domain
+   modules (`src/paylink/modules`),
+4. uploads the `coverage-report` artifact (coverage.xml),
+5. builds every image with `docker compose build`.
 
-`deploy` runs on `main` after `build-test` on a self-hosted Linux runner with Docker; it runs
-`scripts/deploy.sh` (full stack, health checks on the app and the three mock billers) and rolls back with
-`scripts/rollback.sh` if a health check fails. See `docs/deployment/local-deploy.md`.
+`deploy` runs on `main` after `build-test` on a self-hosted Linux runner with Docker: it runs
+`scripts/deploy.sh "${GITHUB_SHA}"` (tags images with the commit SHA, starts the full stack), then
+`scripts/healthcheck.sh` (polls `GET /health` every 5 s for up to 120 s) and rolls back to the
+previous commit with `scripts/rollback.sh` if the health check fails. See `docs/deployment.md`.
 
 ## Project structure
 
