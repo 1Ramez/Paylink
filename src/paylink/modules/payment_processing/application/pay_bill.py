@@ -41,6 +41,10 @@ class IdempotencyKeyReused(DomainError):
                          {"idempotency_key": key})
 
 
+class DuplicatePayment(Exception):
+    """Another request with the same (initiator, Idempotency-Key) stored its payment first."""
+
+
 class PaymentRepository(Protocol):
     def add(self, payment: Payment) -> None: ...
     def save(self, payment: Payment) -> None: ...
@@ -123,15 +127,21 @@ class PayBill:
         bill_amount = to_money(bill_amount)
         fingerprint = _fingerprint(service_id, input_values, bill_amount, payer_id)
 
-        with self.unit_of_work() as tools:
-            existing = tools.payments.by_idempotency_key(actor.user_id, idempotency_key)
-            if existing is not None:
-                if existing.request_hash != fingerprint:
-                    raise IdempotencyKeyReused(idempotency_key)
-                return PaymentOutcome.of(existing)
-            service = _validated_service(tools.catalog, service_id, input_values, bill_amount)
-            payment = self._start(tools, actor, idempotency_key, fingerprint, service,
-                                  input_values, bill_amount, payer_id, agent_id)
+        try:
+            with self.unit_of_work() as tools:
+                existing = tools.payments.by_idempotency_key(actor.user_id, idempotency_key)
+                if existing is not None:
+                    return _replay(existing, fingerprint, idempotency_key)
+                service = _validated_service(tools.catalog, service_id, input_values,
+                                             bill_amount)
+                payment = self._start(tools, actor, idempotency_key, fingerprint, service,
+                                      input_values, bill_amount, payer_id, agent_id)
+        except DuplicatePayment:
+            # Lost the race to an identical request: our hold was rolled back with the insert.
+            # Answer with the winner's payment as it is now (it may still be at the biller).
+            with self.unit_of_work() as tools:
+                existing = tools.payments.by_idempotency_key(actor.user_id, idempotency_key)
+            return _replay(existing, fingerprint, idempotency_key)
         if payment.state == "Rejected":
             return PaymentOutcome.of(payment)
 
@@ -194,6 +204,12 @@ class PayBill:
         for event in events.events:  # only after the commit succeeded
             self.publisher.publish(event)
         return PaymentOutcome.of(payment)
+
+
+def _replay(existing: Payment, fingerprint: str, key: str) -> PaymentOutcome:
+    if existing.request_hash != fingerprint:
+        raise IdempotencyKeyReused(key)
+    return PaymentOutcome.of(existing)
 
 
 def _validated_service(catalog: Catalog, service_id: UUID, input_values: dict[str, str],

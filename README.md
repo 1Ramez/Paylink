@@ -2,7 +2,7 @@
 
 Bill-payment and wallet backend (Python 3.12, FastAPI, PostgreSQL). Year Work Project.
 
-Customers pay utility bills (electricity, water, mobile, internet) from a digital wallet. This repository currently holds the Phase 1 foundation: requirements, design diagrams, a runnable app skeleton with a health endpoint, Docker, and the CI pipeline.
+Customers pay utility bills (electricity, water, mobile, internet) from a digital wallet. Phase 2 adds the working system: accounts and a double-entry wallet, fees, the biller catalog and three biller integrations (with mock billers), payments with fraud checks, re-queries, notifications and reconciliation.
 
 ## Run it (two commands)
 
@@ -34,6 +34,78 @@ two staff accounts (`src/paylink/modules/accounts_wallet/domain/staff.py`):
 
 Customers register with `POST /customers` (no headers) and then use the returned `user_id` with
 `X-Role: CUSTOMER`. Agents are created by the admin with `POST /admin/agents`.
+
+## Try a payment (5 minutes)
+
+The mock billers are not in `docker-compose.yml` yet (Member 4). Until they are, start the
+ElectroCo mock next to the app:
+
+```bash
+ELECTROCO_LATENCY_MS=0 uvicorn mock_billers.electroco:app --port 9001   # AquaCo 9002, TopUpNet 9003
+```
+
+The app finds the mocks through `ELECTROCO_URL`, `AQUACO_URL` and `TOPUPNET_URL` (defaults
+`http://localhost:9001`, `:9002` and `:9003`). Then, with curl or the Swagger page at
+http://localhost:8000/docs:
+
+```bash
+# 1. register a customer (keep the user_id)
+curl -s -X POST localhost:8000/customers -H 'Content-Type: application/json' \
+  -d '{"name": "Mona", "phone": "+201001234567"}'
+U=<user_id>; H=(-H "X-User-Id: $U" -H "X-Role: CUSTOMER" -H 'Content-Type: application/json')
+
+# 2. top up the wallet (simulated card)
+curl -s -X POST localhost:8000/wallets/me/topups "${H[@]}" -d '{"amount": "500.00", "reference": "CARD-1"}'
+
+# 3. billers and services, then ask ElectroCo what is owed (amount, fee, total)
+curl -s localhost:8000/billers "${H[@]}"
+curl -s -X POST localhost:8000/inquiries "${H[@]}" \
+  -d '{"service_id": "5e000000-0000-4000-8000-000000000001", "input_values": {"meter_number": "12345678"}}'
+
+# 4. pay (the same Idempotency-Key again returns the same payment, never a second charge)
+curl -s -X POST localhost:8000/payments "${H[@]}" -H 'Idempotency-Key: demo-1' \
+  -d '{"service_id": "5e000000-0000-4000-8000-000000000001", "input_values": {"meter_number": "12345678"}, "bill_amount": "350.00"}'
+
+# 5. see it and the wallet
+curl -s localhost:8000/payments "${H[@]}"
+curl -s localhost:8000/wallets/me/transactions "${H[@]}"
+```
+
+**Make a biller misbehave** (hard cases):
+- `curl -X POST localhost:9001/_control -d '{"mode": "slow", "delay_ms": 12000}'`: the payment
+  becomes Unknown and is re-queried.
+- `{"mode": "refuse", "code": "40"}`: the payment is Failed, then Refunded.
+- `{"mode": "down"}`: the biller is unreachable.
+- `{"mode": "normal"}` puts it back.
+
+**Re-queries** of Unknown payments run in a worker:
+`python -m paylink.modules.payment_processing.requery_worker`.
+
+**Staff** use the demo headers above: `PUT /admin/settings/{key}` changes a business rule for
+the next payment, `POST /admin/fee-rules` adds a fee version, and
+`POST /support/accounts/{id}/block` blocks an account.
+
+Seeded services: ElectroCo `5e000000-0000-4000-8000-000000000001` (meter_number),
+AquaCo `...0002` (account_number `AQ` + digits), TopUpNet `...0003` (phone_number, amount you
+choose). Mock contract: `mock_billers/CONTRACT.md`.
+
+## Tests, coverage and load test
+
+```bash
+pytest                                   # unit tests; integration tests need TEST_DATABASE_URL
+pytest --cov=src/paylink                 # coverage
+pytest -m "not slow"                     # skip the 10 s real-timeout hard case
+python loadtest/pay_bills.py --rate 100 --seconds 60   # NFR-03, see docs/performance/load-test.md
+```
+
+## Documents
+
+- ADRs: `docs/adr/`.
+- Design patterns and where they are: `docs/patterns/README.md`.
+- Quality analysis: `docs/architecture/quality-analysis.md`.
+- Deployment comparison: `docs/deployment/comparison.md`.
+- ElectroCo v2 change: `docs/change-requests/electroco-v2.md`.
+- AI use: `docs/prompt-log.md`.
 
 ## Develop locally
 

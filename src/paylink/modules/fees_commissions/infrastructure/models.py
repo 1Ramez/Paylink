@@ -1,6 +1,7 @@
 """SQLAlchemy models of fees_commissions (er.puml, M1). fee_rule rows are never updated
 (trigger in the migration): a change inserts version + 1."""
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, UniqueConstraint, Uuid
@@ -42,3 +43,14 @@ class PromotionRow(Base):
     active: Mapped[bool] = mapped_column(Boolean)
     created_by_staff_id: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AppSettingRow(Base):
+    """One business rule (FR-24); value is JSON (money as a string, counts as numbers)."""
+
+    __tablename__ = "app_setting"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB)
+    updated_by_staff_id: Mapped[UUID | None] = mapped_column(Uuid)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

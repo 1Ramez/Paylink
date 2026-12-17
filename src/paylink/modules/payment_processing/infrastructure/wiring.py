@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from paylink.events.factory import create_event_bus
 from paylink.modules.accounts_wallet.api import wallet_for
-from paylink.modules.fees_commissions.api import default_rules_provider, fees_for
+from paylink.modules.fees_commissions.api import fees_for, rules_for
 from paylink.modules.payment_processing.infrastructure.repository import SqlPaymentRepository
 from paylink.shared.clock import SystemClock
 
@@ -48,7 +48,7 @@ def pay_bill_for(factory, billers=None, publisher=None, clock=None):
                 payments=SqlPaymentRepository(session), catalog=catalog_for(session),
                 fees=fees_for(session), wallet=wallet_for(session),
                 fraud=fraud_service_for(session, activity), activity=activity,
-                requeries=SqlRequeries(session, default_rules_provider(), clock),
+                requeries=SqlRequeries(session, rules_for(session), clock),
             )
 
     return PayBill(tools, billers or default_billers(), publisher or event_publisher(), clock)
@@ -73,7 +73,7 @@ def requery_runner(factory, billers=None, publisher=None, clock=None):
         with unit_of_work(factory) as session:
             yield RequeryTools(SqlPaymentRepository(session), wallet_for(session),
                                fees_for(session),
-                               SqlRequeries(session, default_rules_provider(), clock))
+                               SqlRequeries(session, rules_for(session), clock))
 
     return RequeryRunner(tools, billers or default_billers(), publisher or event_publisher(),
                          clock)
