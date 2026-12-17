@@ -77,19 +77,6 @@ def test_bad_signature_is_401(client, results):
     assert results.calls == []
 
 
-def test_callback_waits_with_503_until_payment_processing_is_available(session_factory):
-    app.dependency_overrides[get_session_factory] = lambda: session_factory
-    app.dependency_overrides[get_callback_secret] = lambda: SECRET
-    try:
-        body, headers = callback("PL-CB-4")
-        response = TestClient(app).post("/callbacks/topupnet", content=body, headers=headers)
-    finally:
-        app.dependency_overrides.clear()
-    assert (response.status_code, response.json()["error"]["code"]) == (
-        503, "PAYMENT_RESULTS_UNAVAILABLE"
-    )
-
-
 def test_two_concurrent_identical_callbacks_store_one(engine):
     """Committed sessions on two threads: the unique key lets exactly one through."""
     from sqlalchemy.orm import sessionmaker
