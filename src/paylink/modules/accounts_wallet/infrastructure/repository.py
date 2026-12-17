@@ -65,6 +65,16 @@ class SqlAccountRepository:
             update(AppUser).where(AppUser.id == user_id).values(blocked_until=until)
         )
 
+    def set_status(self, user_id: UUID, status: str) -> None:
+        values = {"status": status}
+        if status == "ACTIVE":
+            values["blocked_until"] = None  # unblocking also ends a velocity block
+        self._session.execute(update(AppUser).where(AppUser.id == user_id).values(**values))
+
+    def set_verification_level(self, user_id: UUID, level: str) -> None:
+        self._session.execute(
+            update(AppUser).where(AppUser.id == user_id).values(verification_level=level))
+
     def staff_is_active(self, staff_id: UUID) -> bool:
         query = select(exists().where(StaffAccount.id == staff_id, StaffAccount.active.is_(True)))
         return bool(self._session.scalar(query))

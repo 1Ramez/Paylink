@@ -151,3 +151,28 @@ class AuditLogLedgerLink(Base):
     ledger_transaction_id: Mapped[UUID] = mapped_column(
         ForeignKey("ledger_transaction.id"), primary_key=True
     )
+
+
+class AgentCommissionRow(Base):
+    """One commission per payment (FR-17). payment_reference is text, not a foreign key: the
+    payment table belongs to Payment Processing (M2) and modules do not share foreign keys.
+    Status CHECKs are in the migration (PAID needs ledger_transaction_id and paid_at)."""
+
+    __tablename__ = "agent_commission"
+    __table_args__ = (
+        UniqueConstraint("payment_reference", name="agent_commission_payment_reference_key"),
+        UniqueConstraint("ledger_transaction_id",
+                         name="agent_commission_ledger_transaction_id_key"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    agent_id: Mapped[UUID] = mapped_column(ForeignKey("app_user.id"))
+    payment_reference: Mapped[str] = mapped_column(String(150))
+    amount: Mapped[Decimal] = mapped_column(Numeric(19, 2))
+    rate: Mapped[Decimal] = mapped_column(Numeric(5, 4))
+    status: Mapped[str] = mapped_column(String(10))
+    ledger_transaction_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("ledger_transaction.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

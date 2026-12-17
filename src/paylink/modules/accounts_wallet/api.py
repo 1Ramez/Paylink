@@ -143,7 +143,12 @@ class Wallet(Protocol):
         ...
 
     def credit_commission(self, agent_id: UUID, ref: str, amount: Decimal) -> None:
-        """After capture of an agent payment: credit the agent's commission (FR-17)."""
+        """After capture and fee income of an agent payment: credit the agent's commission
+        (FR-17) from fee income to the agent's available balance.
+
+        Raise HoldNotFound, HoldNotCaptured, FEE_NOT_RECORDED (409) before the fee is recorded,
+        INVALID_COMMISSION (400) unless 0 < amount <= fee, NOT_AN_AGENT (409), AccountNotFound.
+        """
         ...
 
 
@@ -173,10 +178,16 @@ def wallet_for(session: "Session", actor: "Actor | None" = None) -> Wallet:
     from paylink.modules.accounts_wallet.application.wallet import LedgerWallet
     from paylink.modules.accounts_wallet.domain.audit import AuditActor
     from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
+    from paylink.modules.accounts_wallet.infrastructure.commissions import SqlCommissionBook
     from paylink.modules.accounts_wallet.infrastructure.ledger import SqlLedger
+    from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
+    from paylink.modules.fees_commissions.api import rules_for
 
+    rules = rules_for(session)
     return LedgerWallet(
-        SqlLedger(session), DatabaseAuditLogger(session), AuditActor.from_actor(actor)
+        SqlLedger(session), DatabaseAuditLogger(session), AuditActor.from_actor(actor),
+        accounts=SqlAccountRepository(session), commissions=SqlCommissionBook(session),
+        commission_rate=lambda: rules.current().commission_rate,
     )
 
 
@@ -185,10 +196,10 @@ def accounts_for(session: "Session") -> Accounts:
     from paylink.modules.accounts_wallet.application.accounts_service import AccountsService
     from paylink.modules.accounts_wallet.infrastructure.audit import DatabaseAuditLogger
     from paylink.modules.accounts_wallet.infrastructure.repository import SqlAccountRepository
-    from paylink.modules.fees_commissions.api import default_rules_provider
+    from paylink.modules.fees_commissions.api import rules_for
     from paylink.shared.clock import SystemClock
 
     return AccountsService(
-        SqlAccountRepository(session), default_rules_provider(), SystemClock(),
+        SqlAccountRepository(session), rules_for(session), SystemClock(),
         DatabaseAuditLogger(session),
     )

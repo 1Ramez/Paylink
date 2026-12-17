@@ -18,6 +18,7 @@ from paylink.modules.payment_processing.infrastructure.models import Base
 from paylink.modules.payment_processing.infrastructure.payment_query import SqlPaymentQuery
 from paylink.modules.payment_processing.infrastructure.repository import SqlPaymentRepository
 from paylink.modules.reconciliation.api import PaymentQuery, PaymentView
+from tests.accounts_wallet.test_agent_commission import new_agent
 from tests.accounts_wallet.test_ledger_wallet import balances, new_customer, top_up
 
 pytestmark = pytest.mark.integration
@@ -25,10 +26,10 @@ AT = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
 FEE_RULE = "fee00000-0000-4000-8000-000000000003"
 
 
-def payment_for(payer, state_path=("FundsHeld", "SentToBiller"), ref=None) -> Payment:
+def payment_for(payer, state_path=("FundsHeld", "SentToBiller"), ref=None, agent=None) -> Payment:
     payment = Payment.initiate(
         payment_id=uuid4(), reference=ref or f"PL-20261216-{uuid4().hex[:6].upper()}",
-        payer_id=payer, agent_id=None, service_id=TOPUPNET_SERVICE_ID, biller_code="TOPUPNET",
+        payer_id=payer, agent_id=agent, service_id=TOPUPNET_SERVICE_ID, biller_code="TOPUPNET",
         bill_amount=Decimal("50.00"), fee_amount=Decimal("1.00"), at=AT,
         initiator_id=payer, idempotency_key=f"key-{uuid4().hex[:8]}", request_hash="h" * 64,
         input_values={"phone_number": "01012345678"}, fee_rule_id=FEE_RULE, fee_rule_version=1,
@@ -127,3 +128,16 @@ def test_real_refusal_returns_the_whole_hold(db_session):
     payment_results_for(db_session).apply_biller_result(
         payment.reference, "REFUSED", "callback", "TOPUPNET_TN404", "Not active.")
     assert balances(db_session, payer) == (Decimal("100.00"), Decimal("0.00"))
+
+
+def test_real_agent_payment_pays_the_agent_40_percent_of_the_fee(db_session):
+    payer, agent = new_customer(db_session), new_agent(db_session)
+    top_up(db_session, payer, "100.00")
+    payment = payment_for(payer, agent=agent)
+    wallet_for(db_session).hold(payment.reference, payer, payment.total_amount,
+                                biller_code="TOPUPNET")
+    SqlPaymentRepository(db_session).add(payment)
+    payment_results_for(db_session).apply_biller_result(
+        payment.reference, "PAID", "callback", None, None)
+    assert balances(db_session, payer) == (Decimal("49.00"), Decimal("0.00"))
+    assert balances(db_session, agent) == (Decimal("0.40"), Decimal("0.00"))

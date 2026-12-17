@@ -180,11 +180,6 @@ def test_fee_before_capture_is_refused_and_zero_fee_posts_nothing(db_session):
     assert sorted(t.type for t in fees) == ["CAPTURE", "HOLD"]
 
 
-def test_commission_is_not_implemented_yet(db_session):
-    with pytest.raises(NotImplementedError):
-        wallet_for(db_session, None).credit_commission(uuid4(), "PL-X", Decimal("1.00"))
-
-
 # ---------- audit (FR-25, NFR-02) ----------
 
 

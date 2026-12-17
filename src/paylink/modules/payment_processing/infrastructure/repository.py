@@ -2,9 +2,11 @@
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from paylink.modules.payment_processing.api import StateChange
+from paylink.modules.payment_processing.application.pay_bill import DuplicatePayment
 from paylink.modules.payment_processing.domain.payment import Payment
 from paylink.modules.payment_processing.infrastructure.ids import uuid7
 from paylink.modules.payment_processing.infrastructure.models import (
@@ -20,7 +22,13 @@ class SqlPaymentRepository:
     def add(self, payment: Payment) -> None:
         """Insert a new payment with its whole history (unique reference and idempotency key)."""
         self.session.add(_row_of(payment))
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError as error:
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+            if constraint == "payment_initiator_idempotency_key":
+                raise DuplicatePayment(payment.idempotency_key) from error
+            raise
         self._insert_history(payment.id, payment.history)
 
     def lock_by_reference(self, reference: str) -> Payment | None:
@@ -29,6 +37,27 @@ class SqlPaymentRepository:
             select(PaymentRow).where(PaymentRow.reference == reference).with_for_update()
         ).scalar_one_or_none()
         return None if row is None else self._payment_of(row)
+
+    def by_idempotency_key(self, initiator_id: UUID, key: str) -> Payment | None:
+        row = self.session.execute(
+            select(PaymentRow).where(PaymentRow.initiator_id == initiator_id,
+                                     PaymentRow.idempotency_key == key)
+        ).scalar_one_or_none()
+        return None if row is None else self._payment_of(row)
+
+    def get(self, payment_id: UUID) -> Payment | None:
+        row = self.session.get(PaymentRow, payment_id)
+        return None if row is None else self._payment_of(row)
+
+    def list_for(self, user_id: UUID, limit: int, offset: int) -> list[Payment]:
+        """Payments the user paid or, as an agent, made; newest first."""
+        rows = self.session.execute(
+            select(PaymentRow)
+            .where((PaymentRow.payer_id == user_id) | (PaymentRow.agent_id == user_id))
+            .order_by(PaymentRow.created_at.desc(), PaymentRow.reference)
+            .limit(limit).offset(offset)
+        ).scalars().all()
+        return [self._payment_of(row) for row in rows]
 
     def save(self, payment: Payment) -> None:
         """Store the new state and append the history rows not stored yet."""
