@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from paylink.modules.biller_integration.api import Billers, default_billers
 from paylink.modules.biller_integration.application.ports import PaymentResults
 from paylink.modules.biller_integration.infrastructure.settings import load_settings
-from paylink.modules.fees_commissions.api import Fees
+from paylink.modules.fees_commissions.api import Fees, fees_for
 from paylink.shared.clock import Clock, SystemClock
 from paylink.shared.errors import DomainError
 
@@ -44,11 +44,9 @@ def get_billers() -> Billers:
     return default_billers()
 
 
-def get_fees() -> Fees:
-    """M1's real Fees (fee calculator, M1 Step 6). Until it exists, inquiries answer 503."""
-    try:
-        from paylink.modules.fees_commissions.api import default_fees  # type: ignore[attr-defined]
-    except ImportError as exc:
-        raise DomainError("FEES_UNAVAILABLE",
-                          "Fees cannot be calculated yet; please try again later.", 503) from exc
-    return default_fees()
+FeesFactory = Callable[[Session], Fees]
+
+
+def get_fees_factory() -> FeesFactory:
+    """M1's Fees in the request's session."""
+    return fees_for

@@ -18,7 +18,7 @@ from paylink.modules.biller_integration.application.inquiry import (
     AmountRequired,
     InquireBill,
 )
-from paylink.modules.biller_integration.routes.dependencies import get_billers, get_fees
+from paylink.modules.biller_integration.routes.dependencies import get_billers, get_fees_factory
 from paylink.shared.clock import FixedClock
 from paylink.shared.db import get_session_factory
 from tests.biller_integration.stubs import StubGateway
@@ -106,7 +106,7 @@ class TestInquiryEndpoint:
     @pytest.fixture
     def client(self, session_factory):
         app.dependency_overrides[get_session_factory] = lambda: session_factory
-        app.dependency_overrides[get_fees] = lambda: FakeFees()
+        app.dependency_overrides[get_fees_factory] = lambda: (lambda session: FakeFees())
         app.dependency_overrides[get_billers] = lambda: FakeBillersForInquiry(StubGateway())
         yield TestClient(app)
         app.dependency_overrides.clear()
@@ -150,16 +150,17 @@ class TestInquiryEndpoint:
             })
             assert response.status_code == status
 
-    def test_fees_unavailable_until_m1_provides_them(self, session_factory):
+    def test_inquiry_with_the_real_fee_rules(self, session_factory):
         app.dependency_overrides[get_session_factory] = lambda: session_factory
-        app.dependency_overrides[get_billers] = lambda: FakeBillersForInquiry(StubGateway())
+        app.dependency_overrides[get_billers] = _returning(
+            FakeBillersForInquiry(StubGateway(), amount_due=None)
+        )
         try:
             response = TestClient(app).post("/inquiries", headers=self.HEADERS, json={
-                "service_id": str(ELECTROCO_SERVICE_ID),
-                "input_values": {"meter_number": "12345678"},
+                "service_id": str(TOPUPNET_SERVICE_ID),
+                "input_values": {"phone_number": "01012345678"}, "amount": "50.00",
             })
         finally:
             app.dependency_overrides.clear()
-        assert (response.status_code, response.json()["error"]["code"]) == (
-            503, "FEES_UNAVAILABLE"
-        )
+        assert response.status_code == 200
+        assert (response.json()["fee"], response.json()["total"]) == ("1.00", "51.00")
