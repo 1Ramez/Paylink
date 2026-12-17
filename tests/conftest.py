@@ -2,9 +2,8 @@
 
 Integration tests (marker `integration`) need PostgreSQL: set TEST_DATABASE_URL, for example
 postgresql://paylink:paylink@localhost:5432/paylink_test. Without it they are skipped.
-Alembic upgrades run once per test session; each test then runs inside a transaction that is rolled
-back, so tests never see each other's data. CI may defer explicitly listed migration branches while
-cross-module table dependencies are pending.
+Alembic upgrades all module branches once per test session; each test then runs inside a transaction
+that is rolled back, so tests never see each other's data.
 """
 import os
 from collections.abc import Iterator
@@ -20,20 +19,7 @@ from paylink.shared.db import MODULES, make_engine, sqlalchemy_url
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
-DEFERRED_MIGRATION_BRANCHES = frozenset(
-    branch.strip()
-    for branch in os.environ.get("PAYLINK_DEFERRED_MIGRATION_BRANCHES", "").split(",")
-    if branch.strip()
-)
-UNKNOWN_DEFERRED_MIGRATION_BRANCHES = DEFERRED_MIGRATION_BRANCHES - set(MODULES)
-if UNKNOWN_DEFERRED_MIGRATION_BRANCHES:
-    raise ValueError(
-        "Unknown deferred migration branches: "
-        f"{sorted(UNKNOWN_DEFERRED_MIGRATION_BRANCHES)}"
-    )
-MIGRATION_BRANCHES_TO_APPLY = tuple(
-    module for module in MODULES if module not in DEFERRED_MIGRATION_BRANCHES
-)
+MIGRATION_BRANCHES_TO_APPLY = MODULES
 
 
 def alembic_config(url: str | None = None) -> Config:

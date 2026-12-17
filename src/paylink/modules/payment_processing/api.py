@@ -13,6 +13,8 @@ from uuid import UUID
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from paylink.modules.reconciliation.api import PaymentQuery
+
 PAYMENT_STATES = (
     "Initiated", "FundsHeld", "SentToBiller", "Unknown", "Completed", "Failed", "Rejected",
     "Refunded",
@@ -68,3 +70,13 @@ def payment_results_for(session: "Session") -> PaymentResults:
     from paylink.modules.payment_processing.infrastructure.wiring import results_dependencies
 
     return ApplyBillerResult(*results_dependencies(session))
+
+
+def payment_query_for_worker() -> "PaymentQuery":
+    """Build the worker-safe query exposed to Reconciliation."""
+    from paylink.modules.payment_processing.infrastructure.payment_query import (
+        SessionPaymentQuery,
+    )
+    from paylink.shared.db import get_session_factory
+
+    return SessionPaymentQuery(get_session_factory())

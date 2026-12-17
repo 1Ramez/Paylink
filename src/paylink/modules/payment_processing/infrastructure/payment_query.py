@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from paylink.modules.payment_processing.infrastructure.models import PaymentRow
 from paylink.modules.reconciliation.api import PaymentView
+from paylink.shared.db import SessionFactory
 
 
 class SqlPaymentQuery:
@@ -23,3 +24,14 @@ class SqlPaymentQuery:
             .order_by(PaymentRow.created_at, PaymentRow.reference)
         ).all()
         return [PaymentView(r.reference, r.state, r.bill_amount, r.id) for r in rows]
+
+
+class SessionPaymentQuery:
+    """Open and close a database session for each reconciliation query."""
+
+    def __init__(self, session_factory: SessionFactory) -> None:
+        self.session_factory = session_factory
+
+    def payments_for_day(self, biller_code: str, day: date) -> list[PaymentView]:
+        with self.session_factory() as session:
+            return SqlPaymentQuery(session).payments_for_day(biller_code, day)

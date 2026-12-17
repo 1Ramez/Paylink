@@ -9,7 +9,10 @@ from paylink.shared.db import make_engine, unit_of_work
 from tests.accounts_wallet.committed import clean_accounts_wallet
 from tests.conftest import TEST_DATABASE_URL
 
-PAYMENT_TABLES = "TRUNCATE payment_requery, payment_state_history, payment"
+PAYMENT_TABLES = (
+    "TRUNCATE notification_attempt, notification, reconciliation_difference, "
+    "payment_requery, payment_state_history, payment"
+)
 
 
 def clean(factory: sessionmaker[Session]) -> None:

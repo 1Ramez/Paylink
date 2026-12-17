@@ -12,8 +12,7 @@ from alembic import op
 revision: str = "notifications_0001"
 down_revision: str | Sequence[str] | None = "notifications_0000"
 branch_labels: str | Sequence[str] | None = None
-# TODO: add a dependency on M2's payment-table revision before applying this migration.
-depends_on: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = "payment_processing_0001"
 
 
 def upgrade() -> None:
