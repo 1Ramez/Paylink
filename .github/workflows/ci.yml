@@ -45,10 +45,10 @@ jobs:
       - name: Build every Docker image  # 7. app, workers and mock billers
         run: docker compose build
 
-  deploy:                           # local deploy on main on the self-hosted runner
+  deploy:                           # demo: deploy job on GitHub-hosted runner for the demo branch
     needs: build-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux]
+    if: "github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/demo/deploy-run')"
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Deploy the stack (tag images with the commit SHA)
