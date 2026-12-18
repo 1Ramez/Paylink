@@ -103,6 +103,7 @@ python loadtest/pay_bills.py --rate 100 --seconds 60   # NFR-03, see docs/perfor
 - Design patterns and where they are: `docs/patterns/README.md`.
 - Quality analysis: `docs/architecture/quality-analysis.md`.
 - Deployment comparison: `docs/deployment/comparison.md`.
+- Pipeline, health check and rollback section: `docs/deployment/pipeline-and-rollback.md`.
 - ElectroCo v2 change: `docs/change-requests/electroco-v2.md`.
 - AI use: `docs/prompt-log.md`.
 

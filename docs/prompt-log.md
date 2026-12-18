@@ -87,6 +87,9 @@ Rules:
 | M4-15 | 2026-12-16 | Member 4 | Phase 2 Step 6 (RabbitMQ bus and workers) | Copilot Chat, model not recorded | Structured implementation prompt requesting a broker-backed event bus, JSON event serialization, durable consumer queues, manual ack, retry/DLQ handling, separate worker entrypoints, settings, and fake-channel tests. Full text: M4-15 below. The ADR recommendation resolved the broker choice to RabbitMQ. | Added Pika-backed `BrokerEventBus`, factory/settings, Notifications and Reconciliation worker entrypoints, Reconciliation event wiring, and focused tests. | Implemented and locally verified: full suite 145 passed, 62 skipped; Ruff, compileall and worker imports passed. Retries are three after the initial attempt, then DLQ. Live RabbitMQ testing is pending; M2 still needs to wire the publisher and expose `payment_query_for_worker()`, and notification provider retries use in-memory timers. |
 | M4-16 | 2026-12-17 | Member 4 | Phase 2 Step 7 (full Compose stack) | Claude Code | Senior DevOps engineer prompt: Dockerfile (app), Dockerfile.worker and the complete docker-compose.yml with db, broker, app, notifications-worker, reconciliation-worker and three mock billers; healthchecks, depends_on service_healthy, named volumes, local defaults, `alembic upgrade heads` before uvicorn. Full text: M4-16 below. | Six images (app, worker, three mock billers) started with `docker compose up -d --build --wait` under RabbitMQ; app reaches the mocks on port 9000 inside the network, host ports 8101-8103. | Fixed: the first run caught three real bugs the unit tests missed: `httpx` was only in requirements-dev.txt so the app image failed to import the biller adapters; ORM cross-module ForeignKeys (`notification.payment_id`, `settlement_file.biller_id`, `reconciliation_difference.payment_id`) crashed the workers because each module has its own metadata; PostgreSQL typed-parameter error on `:biller_code IS NULL`. All fixed; stack verified end-to-end (payment completes, SMS and push delivered through RabbitMQ, refund path, reconciliation API and reports). |
 | M4-17 | 2026-12-17 | Member 4 | Phase 2 Step 8 (CI deploy workflow) | Claude Code | DevOps engineer prompt: update `.github/workflows/ci.yml` (build-test adds postgres:16 service, runs all tests, publishes the coverage artifact, builds every image with `docker compose build`; deploy on main, needs build-test, self-hosted, tags images with the commit SHA, runs `scripts/healthcheck.sh` polling `/health` every 5 s for up to 120 s, rolls back on failure), `scripts/rollback.sh` redeploying the previous commit SHA from a file on the runner, and `docs/deployment.md`. Full text: M4-17 below. | Updated the workflow (build-test + deploy with SHA image tags, healthcheck and rollback), added `scripts/healthcheck.sh` and commit-SHA state in `scripts/rollback.sh`, wrote `docs/deployment.md` and the reference in the README. | Accepted: the workflow has `build-test` (postgres:16 service, all tests with the 70% gate, `coverage.xml` uploaded as the `coverage-report` artifact even on failure, `docker compose build` for every image) and `deploy` (main only, `needs: build-test`, `[self-hosted, linux]`, tag images with `${GITHUB_SHA}`, `scripts/healthcheck.sh` polling `/health` every 5 s for up to 120 s, `scripts/rollback.sh` when the health check fails). Rollback uses the previous SHA in `~/.paylink-deploy/previous_sha`, recreates the stack without rebuilding and re-runs the health check. Scripts tested against Docker: deploy tagged every image with the SHA and recorded `current_sha`/`previous_sha`; rollback restored the previous tags and re-checked health; a closed port made the health check exit 1 after 120 s; `deploy.sh` without a SHA exits 2. `actions/checkout@v4`, `actions/setup-python@v5`, `actions/upload-artifact@v4` are the pinned majors used (checkout/setup-python already worked in the earlier runs; upload-artifact v4 is the current major). docs/deployment.md replaces the Step 7 local-deploy note; the README links to it. The workflow itself was not run on GitHub from here (no self-hosted runner in this session). |
+| M4-18 | 2026-12-17 | Member 4 | Phase 2 Step 9 (hard cases 5 and 7 tests) | Claude Code | QA engineer prompt: one pytest file per hard case. Hard case 5 (SMS provider down when a payment completes): assert publishing returns normally, the fake payment state is still Completed, the SMS has 4 attempts and status UNDELIVERED, the push is SENT. Hard case 7 (settlement file lists a payment PayLink has as Failed): assert the report exists, exactly one difference of type LISTED_BUT_FAILED, naming the right payment reference. Then list any other untested behaviour of Notifications and Reconciliation. Full text: M4-18 below. | Added `tests/hard_cases/test_hc5_sms_provider_down.py` and `tests/hard_cases/test_hc7_settlement_lists_failed_payment.py`, plus a small `tests/fakes/payment_service.py` (`FakePaymentService` was named in the prompt but did not exist in the repo). | Accepted: both hard-case files pass with the existing production code unchanged; the untested behaviour list is in the reply. |
+| M4-19 | 2026-12-18 | Member 4 | Phase 2 Step 10 (Observer pattern note) | Claude Code | Senior software engineer prompt explaining the Observer pattern: three sentences on what is wrong with the direct-call payment handler (a payment handler calling the SMS and push providers directly), refactor to Observer (payment code publishes an event, SMS and push handlers subscribe), and list the risks (errors in a handler, ordering, duplicates). Full text: M4-19 below. | Wrote `docs/patterns/observer.md` with the problem, the direct-call code before, the AI prompt and answer, the critique and the final code from `events/bus.py`, `events/events.py`, `notifications/application/listener.py` and `payment_processing`; linked it in `docs/patterns/README.md`. | Accepted: the Observer refactor already exists in the code (`InProcessEventBus`/`BrokerEventBus`, `PaymentCompleted`/`PaymentFailed`/`PaymentUnknown`, `NotificationListener.subscribe`, publishing after commit), so this step records the note the README already promised ("Member 4's note"); no production code changed. |
+| M4-20 | 2026-12-18 | Member 4 | Phase 2 Step 10 (pipeline and rollback report section) | Claude Code | Technical writer prompt: one-page description for the final report of the CI pipeline — what runs on every push, what runs on main, how the health check works, and the rollback step (when it runs, what it restores, how to run it by hand) — describing only what is in `ci.yml`, `scripts/healthcheck.sh`, `scripts/rollback.sh` and `docs/deployment.md`, then listing mismatches between the files and the description. Full text: M4-20 below. | Wrote `docs/pipeline-and-rollback.md` from the four files plus `scripts/deploy.sh` (which `ci.yml` calls; the context placeholders were not pasted, so the repo files were used), with the mismatch list. | Accepted: no pipeline or production files changed; mismatches found are listed in the reply (rollback runs only when the health-check step fails, rollback deletes `previous_sha`, the poller checks only the app and not the mock billers, rollback does not revert database migrations). |
 
 
 ## Full prompts (Member 1)
@@ -1491,6 +1494,88 @@ CONSTRAINTS- No secrets in the repository. Official actions at a pinned major ve
 OUTPUT FORMAT
 Each file in its own code block with its path as the heading, then where to see each job run in GitHub and what to do
 when the health check fails.
+```
+
+Result: see the Verdict column above.
+</details>
+
+<details>
+<summary>M4-18: Phase 2 Step 9 (hard cases 5 and 7 tests)</summary>
+
+```text
+ROLE
+You are a QA engineer who writes clear, behaviour-focused pytest tests.
+
+CONTEXT- Project "PayLink": a bill-payment and wallet backend (like Fawry) in Egypt. Python 3.12, FastAPI, SQLAlchemy 2,
+  Alembic, PostgreSQL 16, pytest, ruff (line length 100), Docker Compose.- Architecture: a layered monolith cut into bounded contexts. Each module is a package with api/ (presentation),
+  application/ and domain/ (business logic), infrastructure/ (data access) and an api.py public interface.
+  Notifications and Reconciliation are event-driven: Payment Processing publishes events and they listen.- Design patterns: only classic GoF patterns (Observer, Command, Template Method, ...). Do not add other patterns.- All money uses exact Decimal, never float.- Hard case 5: the SMS provider is down when a payment completes. Required outcome: the payment still completes; the
+  SMS is retried and finally marked undelivered.- Hard case 7: the nightly settlement file lists a payment PayLink has as Failed. Required outcome: the difference is
+  flagged in the reconciliation report for support to review.- Available: InProcessEventBus, FakePaymentService (publishes PaymentCompleted and keeps the payment state),
+  FakeSmsProvider (queue of outcomes), FakePushProvider, InMemoryNotificationRepository, FakePaymentQuery,
+  CsvSettlementReconciler.
+
+TASK
+Write one test file per hard case. Hard case 5 must assert: publishing returns normally; the fake payment state is
+still Completed; the SMS has 4 attempts and the status UNDELIVERED; the push is SENT. Hard case 7 must assert: the
+report exists, it has exactly one difference of type LISTED_BUT_FAILED, and it names the right payment reference.
+Then list any other behaviour of my two modules that has no test.
+
+CONSTRAINTS- Test names state the rule. No sleeping or real time. No mocking of the code under test.- Do not change production code; report any bug you find instead.
+
+OUTPUT FORMAT
+Each test file in its own code block with its path as the heading, then the list of untested behaviour.
+```
+
+Result: see the Verdict column above.
+</details>
+
+<details>
+<summary>M4-19: Phase 2 Step 10 (Observer pattern note)</summary>
+
+```text
+ROLE
+You are a senior software engineer who explains design patterns.
+ 
+CONTEXT- Python 3.12 / FastAPI. A payment handler calls the SMS and push providers directly (code below). Adding a channel
+  means editing the payment handler, and a failing provider breaks the payment.- Observer (from the design patterns sheet): defines a one-to-many dependency so that when one object changes state,
+  all its dependents are notified. Use it when several parts must react to the same event.
+ 
+CODE BEFORE
+[PASTE YOUR DIRECT-CALL VERSION HERE]
+ 
+TASK
+1. Explain in three sentences what is wrong with the code before.
+2. Refactor it to the Observer pattern: the payment code publishes an event, the SMS and push handlers subscribe.
+3. Say what could go wrong with your refactoring (for example errors in a handler, ordering, duplicates).
+ 
+CONSTRAINTS- Use only the Observer pattern; do not add other patterns or frameworks.- Keep the code short. State any assumption you make.
+ 
+OUTPUT FORMAT
+Explanation, then the refactored code in code blocks with file paths, then a list of risks.
+```
+
+Result: see the Verdict column above.
+</details>
+
+<details>
+<summary>M4-20: Phase 2 Step 10 (pipeline and rollback report section)</summary>
+
+```text
+ROLE
+You are a technical writer for a DevOps pipeline.
+ 
+CONTEXT- Below are my ci.yml, scripts/healthcheck.sh, scripts/rollback.sh and docs/deployment.md: [PASTE THEM]
+ 
+TASK
+Write a one-page description for the final report: what runs on every push, what runs on main, how the health check
+works, and the rollback step (when it runs, what it restores, how to run it by hand). Then list anything in my files
+that does not match your description.
+ 
+CONSTRAINTS- Describe only what is in the files. Do not invent steps or tools. Maximum one page.
+ 
+OUTPUT FORMAT
+The section in Markdown, then the list of mismatches.
 ```
 
 Result: see the Verdict column above.
