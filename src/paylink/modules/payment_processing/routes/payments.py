@@ -6,11 +6,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
 
-from paylink.modules.biller_integration.api import Billers, default_billers
+from paylink.modules.biller_integration.api import (
+    Billers,
+    callbacks_for_reference,
+    default_billers,
+)
+from paylink.modules.notifications.api import notification_statuses_for_reference
 from paylink.modules.payment_processing.application.pay_bill import PaymentOutcome
 from paylink.modules.payment_processing.infrastructure.repository import SqlPaymentRepository
 from paylink.modules.payment_processing.infrastructure.wiring import pay_bill_for
-from paylink.shared.auth import CurrentActor, Role
+from paylink.shared.auth import Actor, CurrentActor, Role, require_role
 from paylink.shared.db import SessionFactory, get_session_factory, unit_of_work
 from paylink.shared.errors import DomainError
 
@@ -48,6 +53,7 @@ class PaymentResponse(BaseModel):
 
 
 Factory = Annotated[SessionFactory, Depends(get_session_factory)]
+Staff = Annotated[Actor, Depends(require_role(Role.SUPPORT, Role.ADMIN))]
 
 
 @router.post("/payments", status_code=201, responses={202: {"model": PaymentResponse}})
@@ -89,3 +95,51 @@ def list_payments(
     with unit_of_work(factory) as session:
         payments = SqlPaymentRepository(session).list_for(actor.user_id, limit, offset)
     return [PaymentResponse.of(PaymentOutcome.of(p)) for p in payments]
+
+
+@router.get("/support/payments/{reference}", tags=["support"])
+def search_payment(reference: str, actor: Staff, factory: Factory) -> dict:
+    """FR-20: support/admin finds a payment by reference with its full history.
+
+    Returns the payment details and state, every state change with its timestamp, re-queries,
+    biller callbacks and notification statuses.
+    """
+    with unit_of_work(factory) as session:
+        repository = SqlPaymentRepository(session)
+        payment = repository.by_reference(reference)
+        if payment is None:
+            raise DomainError("PAYMENT_NOT_FOUND", "No such payment.", 404,
+                              {"reference": reference})
+        return {
+            "payment_id": payment.id,
+            "reference": payment.reference,
+            "state": payment.state,
+            "payer_id": payment.payer_id,
+            "agent_id": payment.agent_id,
+            "service_id": payment.service_id,
+            "biller_code": payment.biller_code,
+            "bill_amount": payment.bill_amount,
+            "fee_amount": payment.fee_amount,
+            "total_amount": payment.total_amount,
+            "created_at": payment.history[0].occurred_at,
+            "history": [
+                {
+                    "from_state": change.from_state,
+                    "to_state": change.to_state,
+                    "reason": change.reason,
+                    "occurred_at": change.occurred_at,
+                }
+                for change in payment.history
+            ],
+            "requeries": [
+                {
+                    "attempt": requery.attempt,
+                    "due_at": requery.due_at,
+                    "status": requery.status,
+                    "executed_at": requery.executed_at,
+                }
+                for requery in repository.requeries_for(payment.id)
+            ],
+            "callbacks": callbacks_for_reference(session, reference),
+            "notifications": notification_statuses_for_reference(session, reference),
+        }

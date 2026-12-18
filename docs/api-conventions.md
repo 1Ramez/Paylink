@@ -72,8 +72,9 @@ Every error, including validation errors and unknown routes, has this body:
 ## Database and migrations
 
 - Each module owns its tables and has its own Alembic branch, labelled with the module name.
-  Never read or write another module's tables; never add a foreign key to them. Store the other
-  module's id or code as a plain column instead.
+  Never read or write another module's tables; never add a foreign key to them, except the
+  three documented exceptions in ADR 0002 (notifications/reconciliation to payment/biller). Store
+  the other module's id or code as a plain column instead.
 - Each module declares its own `DeclarativeBase` in `infrastructure/models.py`.
 - Apply all branches: `alembic upgrade heads` (the app container does this on start).
 - Add a revision on your branch (run from the repository root, `DATABASE_URL` set):

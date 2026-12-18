@@ -46,8 +46,9 @@ For the billers this means: Payment Processing only knows `biller_integration.ap
   a slow biller holds a worker thread until the 10 s timeout, so the timeout decorator runs biller
   calls in a bounded thread pool.
 - Rules that keep it true: imports across contexts go through `api.py`; no foreign keys or SQL
-  across contexts (Reconciliation's reference to `biller.id` is the one documented exception
-  owned by M4); every new external dependency gets a fake in `tests/fakes/`.
+  across contexts (the three documented exceptions owned by M4 are `notification.payment_id` →
+  `payment.id`, `settlement_file.biller_id` → `biller.id` and `reconciliation_difference.payment_id`
+  → `payment.id`, see ADR 0002); every new external dependency gets a fake in `tests/fakes/`.
 - Revisit if one context needs independent scaling or a separate team: Biller Integration is the
   first candidate to extract, because it already talks to the rest only through `Billers` and the
   callback route.

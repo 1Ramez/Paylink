@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploy the full PayLink stack locally for one commit SHA.
 # Run from the repository root: scripts/deploy.sh <commit-sha>
-# Records the SHA as the current deploy and keeps the previous SHA for rollback.sh.
+# Tags the built images with the SHA and writes pending_sha; the deploy is recorded as current
+# only after scripts/healthcheck.sh succeeds (scripts/record-deploy.sh <sha>).
 set -euo pipefail
 
 if [ "$#" -ne 1 ] || [ -z "${1:-}" ]; then
@@ -16,6 +17,7 @@ SERVICES=(
   app
   notifications-worker
   reconciliation-worker
+  requery-worker
   mock-biller-electroco
   mock-biller-aquaco
   mock-biller-topupnet
@@ -33,10 +35,10 @@ for service in "${SERVICES[@]}"; do
   echo "Tagged ${image}:${SHA}"
 done
 
-# Remember the advance only after the build and start succeeded; the old SHA becomes previous.
+# Keep the last healthy SHA as previous_sha; the new SHA becomes current only after healthcheck.
 if [ -f "${STATE_DIR}/current_sha" ]; then
   cp "${STATE_DIR}/current_sha" "${STATE_DIR}/previous_sha"
 fi
-echo "${SHA}" > "${STATE_DIR}/current_sha"
+echo "${SHA}" > "${STATE_DIR}/pending_sha"
 
-echo "Deploy started for ${SHA}. Run scripts/healthcheck.sh to check the stack."
+echo "Deploy started for ${SHA}. Run scripts/healthcheck.sh, then scripts/record-deploy.sh ${SHA}."

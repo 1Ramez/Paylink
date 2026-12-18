@@ -13,6 +13,7 @@ from uuid import UUID
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from paylink.events.bus import EventPublisher
     from paylink.modules.reconciliation.api import PaymentQuery
 
 PAYMENT_STATES = (
@@ -64,12 +65,27 @@ class PaymentSummary:
     history: tuple[StateChange, ...]
 
 
-def payment_results_for(session: "Session") -> PaymentResults:
-    """The real PaymentResults in the caller's session (wallet, payments and events together)."""
+def payment_results_for(
+    session: "Session", publisher: "EventPublisher | None" = None
+) -> PaymentResults:
+    """The real PaymentResults in the caller's session (wallet, payments and events together).
+
+    `publisher` can be a collecting publisher so the caller publishes the events only after its
+    unit of work commits (as PayBill and RequeryRunner do).
+    """
     from paylink.modules.payment_processing.application.results import ApplyBillerResult
     from paylink.modules.payment_processing.infrastructure.wiring import results_dependencies
 
-    return ApplyBillerResult(*results_dependencies(session))
+    return ApplyBillerResult(*results_dependencies(session, publisher))
+
+
+def publish_payment_events(events: "list[object]") -> None:
+    """Publish payment events after the caller's transaction has committed."""
+    from paylink.modules.payment_processing.infrastructure.wiring import event_publisher
+
+    publisher = event_publisher()
+    for event in events:
+        publisher.publish(event)
 
 
 def payment_query_for_worker() -> "PaymentQuery":

@@ -99,3 +99,27 @@ def test_missing_idempotency_key_and_other_users_payment(api, db_session):
     paid = client.post("/payments", json=BODY, headers=headers(customer)).json()
     stranger = client.get(f"/payments/{paid['payment_id']}", headers=headers(uuid4()))
     assert stranger.status_code == 404
+
+
+def test_support_searches_a_payment_by_reference_with_full_history(api, db_session):
+    client, _ = api
+    customer = new_customer(db_session)
+    top_up(db_session, customer, "500.00")
+    paid = client.post("/payments", json=BODY, headers=headers(customer)).json()
+    support = {"X-User-Id": str(uuid4()), "X-Role": "SUPPORT"}
+
+    found = client.get(f"/support/payments/{paid['reference']}", headers=support)
+
+    assert found.status_code == 200
+    body = found.json()
+    assert body["reference"] == paid["reference"]
+    assert body["payer_id"] == str(customer)
+    assert [change["to_state"] for change in body["history"]][-1] == "Completed"
+    assert isinstance(body["requeries"], list)
+    assert isinstance(body["callbacks"], list)
+    assert isinstance(body["notifications"], list)
+
+    missing = client.get("/support/payments/NO-SUCH-REF", headers=support)
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "PAYMENT_NOT_FOUND")
+    forbidden = client.get(f"/support/payments/{paid['reference']}", headers=headers(customer))
+    assert forbidden.status_code == 403

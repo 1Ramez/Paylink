@@ -39,7 +39,9 @@ def results():
 @pytest.fixture
 def client(session_factory, results):
     app.dependency_overrides[get_session_factory] = lambda: session_factory
-    app.dependency_overrides[get_payment_results_factory] = lambda: (lambda session: results)
+    app.dependency_overrides[get_payment_results_factory] = (
+        lambda: (lambda session, events: results)
+    )
     app.dependency_overrides[get_callback_secret] = lambda: SECRET
     yield TestClient(app)
     app.dependency_overrides.clear()

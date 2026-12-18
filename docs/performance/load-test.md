@@ -20,8 +20,8 @@ final states.
 - PayLink: `uvicorn paylink.main:app --workers 4`, `EVENT_BUS=inprocess`.
 - ElectroCo mock: `uvicorn mock_billers.electroco:app`, normal mode, 0 ms latency.
 - The load generator ran on the same 4 vCPUs.
-- Docker Compose was not used, because the compose services for the mocks are not merged yet
-  (Member 4).
+- This run was made before the full Compose stack with the mock billers was merged; the Compose
+  stack now starts the app, db, broker, workers and three mock billers.
 
 ## Results
 | Run | Tuning | Offered rate | Completed rate | p50 | p95 | p99 | Errors | Final states |

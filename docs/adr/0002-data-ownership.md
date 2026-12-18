@@ -21,8 +21,13 @@ correct when other modules have bugs (NFR-01, NFR-02).
 - Each module owns its tables (er.puml lists them) and its own Alembic branch (`<module>_NNNN`).
 - Other modules use the owner's `api.py` (for example `wallet_for(session)`,
   `payment_results_for(session)`). They never import its models or write SQL on its tables.
-- Across modules there are **no foreign keys**: `agent_commission.payment_reference` is text,
-  `payment.service_id` and `fee_rule.service_id` are plain uuids.
+- Across modules there are **no cross-module foreign keys by default**: `agent_commission.payment_reference`
+  is text, `payment.service_id` and `fee_rule.service_id` are plain uuids. The three dated exceptions
+  are the ones owned by Member 4's notifications and reconciliation migrations: `notification.payment_id`
+  → `payment.id` (notifications_0001), `settlement_file.biller_id` → `biller.id` and
+  `reconciliation_difference.payment_id` → `payment.id` (reconciliation_0001). Their migrations declare
+  `depends_on` on the owner revisions so the constraints are created after the owner tables; their
+  ORM models keep plain UUID columns because each module has its own SQLAlchemy metadata.
 - Writes from several modules can still share **one transaction**: every `*_for(session)` works
   in the caller's session.
 - Append-only data (ledger, audit, fee rules) is protected by triggers in the owner's migration.

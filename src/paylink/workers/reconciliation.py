@@ -1,9 +1,14 @@
-"""Run the Reconciliation RabbitMQ consumer once Payment Processing is wired."""
+"""Run the Reconciliation RabbitMQ consumer and the settlement-file watcher."""
+import os
+import threading
+from pathlib import Path
+
 from paylink.events.broker import BrokerEventBus
 from paylink.events.factory import create_event_bus
 from paylink.modules.reconciliation.api import PaymentQuery
 from paylink.modules.reconciliation.application.wiring import register_reconciliation
 from paylink.shared.db import get_session_factory
+from paylink.workers.settlement_watcher import watch_forever
 
 
 def load_payment_query() -> PaymentQuery:
@@ -19,14 +24,27 @@ def load_payment_query() -> PaymentQuery:
 
 
 def run_worker(payment_query: PaymentQuery) -> None:
-    """Start the reconciliation consumer with M2's PaymentQuery implementation."""
+    """Start the reconciliation consumer and the settlement-file watcher."""
     bus = create_event_bus(consumer_name="reconciliation")
     if not isinstance(bus, BrokerEventBus):
         raise RuntimeError("The Reconciliation worker requires EVENT_BUS=broker.")
     register_reconciliation(bus, payment_query, get_session_factory())
+
+    directory = Path(os.environ.get("SETTLEMENTS_DIR", "settlements"))
+    interval = float(os.environ.get("SETTLEMENTS_POLL_SECONDS", "5"))
+    publisher = create_event_bus()
+    stop = threading.Event()
+    watcher = threading.Thread(
+        target=watch_forever, args=(directory, publisher, interval, stop),
+        daemon=True, name="settlement-watcher",
+    )
+    watcher.start()
     try:
         bus.start_consuming()
     finally:
+        stop.set()
+        watcher.join(timeout=2)
+        publisher.close()
         bus.close()
 
 
