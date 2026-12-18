@@ -38,7 +38,9 @@ def test_topupnet_calls_back_twice_and_the_payment_completes_once(
 ):
     results = FakePaymentResults()
     app.dependency_overrides[get_session_factory] = lambda: session_factory
-    app.dependency_overrides[get_payment_results_factory] = lambda: (lambda session: results)
+    app.dependency_overrides[get_payment_results_factory] = (
+        lambda: (lambda session, events: results)
+    )
     app.dependency_overrides[get_callback_secret] = lambda: "hc6-secret"
     paylink = TestClient(app)
     mock = TestClient(topupnet.create_app(secret="hc6-secret", callback_delay_s=-1,

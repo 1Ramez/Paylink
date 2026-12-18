@@ -28,3 +28,35 @@ rows." Answer: `FixedFee`, `PercentageFee` and `TieredFee` behind `FeeStrategy.c
 - Checked: money stays `Decimal` with ROUND_HALF_UP; the minimum fee is applied after rounding.
 - Limit: a new kind of fee (not fixed, percentage or tiered) is still a new class plus one line in
   `STRATEGIES`.
+
+## Final code (excerpts)
+```python
+# src/paylink/modules/fees_commissions/domain/strategies.py
+class FeeStrategy(Protocol):
+    def calculate(self, amount: Decimal) -> Decimal: ...
+
+@dataclass(frozen=True)
+class FixedFee:
+    amount: Decimal
+    def calculate(self, amount): return money(self.amount)
+
+@dataclass(frozen=True)
+class PercentageFee:
+    rate: Decimal
+    minimum: Decimal = Decimal("0.00")
+    def calculate(self, amount): return max(money(amount * self.rate), money(self.minimum))
+
+@dataclass(frozen=True)
+class TieredFee:
+    tiers: tuple[tuple[Decimal, Decimal], ...]
+    above_fee: Decimal
+    def calculate(self, amount):
+        for up_to, fee in self.tiers:
+            if amount <= up_to:
+                return money(fee)
+        return money(self.above_fee)
+
+STRATEGIES = {"FIXED": _fixed, "PERCENTAGE": _percentage, "TIERED": _tiered}
+def strategy_for(strategy_type, parameters) -> FeeStrategy:
+    return STRATEGIES[strategy_type](parameters)
+```

@@ -29,3 +29,28 @@ It works in three units of work, with the biller call outside any transaction, a
   The loser's hold is rolled back with its insert, and it replays the winner.
 - Limit: a replay while the first request is still at the biller answers "being processed", not
   the final result.
+
+## Final code (excerpt)
+```python
+# src/paylink/modules/payment_processing/application/pay_bill.py
+class PayBill:
+    def execute(self, actor, idempotency_key, service_id, input_values, bill_amount,
+                customer_id=None) -> PaymentOutcome:
+        payer_id, agent_id = _payer_of(actor, customer_id)
+        ...
+        with self.unit_of_work() as tools:
+            ...                       # idempotency replay, catalog, fees, fraud, hold
+            payment = self._start(...)  # FundsHeld -> SentToBiller, commit
+        if payment.state == "Rejected":
+            return PaymentOutcome.of(payment)
+        result = self.billers.pay(payment.reference, service, input_values, bill_amount)
+        return self._finish(payment.reference, payment.biller_code, result)
+
+    def _finish(self, reference, biller_code, result) -> PaymentOutcome:
+        events = _Collecting()
+        with self.unit_of_work() as tools:
+            ...                       # ApplyBillerResult: capture/release, fee, commission
+        for event in events.events:   # after the commit
+            self.publisher.publish(event)
+        return PaymentOutcome.of(payment)
+```

@@ -6,7 +6,7 @@ BillerResult. The 10 s timeout is applied inside this module (TIMEOUT means Unkn
 Fake for tests: tests/fakes/billers.py.
 """
 from decimal import Decimal
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from paylink.modules.biller_catalog.api import ServiceInfo
 from paylink.modules.biller_integration.domain.errors import (
@@ -22,6 +22,9 @@ from paylink.modules.biller_integration.domain.result import (
     BillInquiry,
 )
 
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
 __all__ = [
     "BillInquiry",
     "BillNotFound",
@@ -32,6 +35,7 @@ __all__ = [
     "Billers",
     "InvalidCallback",
     "UnsupportedBiller",
+    "callbacks_for_reference",
     "default_billers",
 ]
 
@@ -62,3 +66,28 @@ def default_billers() -> Billers:
     from paylink.modules.biller_integration.infrastructure.wiring import default_biller_service
 
     return default_biller_service()
+
+
+def callbacks_for_reference(session: "Session", reference: str) -> list[dict[str, object]]:
+    """Biller callbacks recorded for a payment reference (support history, FR-20)."""
+    from sqlalchemy import select
+
+    from paylink.modules.biller_integration.infrastructure.models import BillerCallbackRow
+
+    rows = session.execute(
+        select(BillerCallbackRow)
+        .where(BillerCallbackRow.reference == reference)
+        .order_by(BillerCallbackRow.received_at)
+    ).scalars()
+    return [
+        {
+            "biller_code": row.biller_code,
+            "outcome": row.outcome,
+            "code": row.code,
+            "reason": row.reason,
+            "biller_reference": row.biller_reference,
+            "received_at": row.received_at,
+            "duplicate_count": row.duplicate_count,
+        }
+        for row in rows
+    ]

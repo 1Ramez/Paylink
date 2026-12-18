@@ -34,3 +34,26 @@ DailyLimit, Velocity; numbers from RulesProvider at check time." Answer: a `Hand
   Velocity at the same moment (seen in the 50-payment hard-case test); the wallet lock still
   stops any overspend.
 - Test: a fifth handler is added in a test with no change to the other four.
+
+## Final code (excerpts)
+```python
+# src/paylink/modules/fraud_checks/application/handlers.py
+class Handler:
+    next: "Handler | None" = None
+
+    def handle(self, request: FraudRequest) -> FraudDecision:
+        decision = self.check(request)
+        if not decision.allowed or self.next is None:
+            return decision
+        return self.next.handle(request)
+
+    def check(self, request: FraudRequest) -> FraudDecision:
+        raise NotImplementedError
+
+# src/paylink/modules/fraud_checks/application/chain.py
+def default_chain(accounts, activity, rules, clock) -> FraudChain:
+    return build_chain([
+        AccountBlocked(accounts, clock), SingleAmount(rules),
+        DailyLimit(accounts, activity, clock), Velocity(accounts, activity, rules, clock),
+    ])
+```

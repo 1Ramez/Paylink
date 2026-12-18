@@ -1,4 +1,6 @@
 """FastAPI entry point. Each module plugs its routers in through register_routers()."""
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from paylink.shared.errors import install_error_handlers
@@ -56,8 +58,22 @@ def register_routers(app: FastAPI) -> None:
         app.include_router(router)
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Wire the in-process event listeners when EVENT_BUS=inprocess (broker mode uses workers)."""
+    from paylink.inprocess_wiring import start_inprocess_listeners
+
+    stop = start_inprocess_listeners()
+    try:
+        yield
+    finally:
+        if stop is not None:
+            stop()
+
+
 def create_app() -> FastAPI:
-    application = FastAPI(title="PayLink", version="0.2.0", openapi_tags=OPENAPI_TAGS)
+    application = FastAPI(title="PayLink", version="0.2.0", openapi_tags=OPENAPI_TAGS,
+                          lifespan=lifespan)
     install_error_handlers(application)
 
     @application.get("/health", tags=["system"])

@@ -41,7 +41,7 @@ def complete_payment(payment, wallet, sms, push, accounts):
 Every new channel or listener edits `complete_payment`; a provider error propagates into the money path; the
 same calls are repeated in the callback, re-query and direct flows.
 
-## Solution: publish an event, let the handlers subscribe
+## Final code (excerpts): publish an event, let the handlers subscribe
 
 Roles: the **subject** is Payment Processing (`PayBill`, `ApplyBillerResult`, `RequeryRunner`), which
 changes the payment to Completed, Failed or Unknown; the **observers** are the Notifications listener

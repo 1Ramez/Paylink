@@ -49,5 +49,5 @@ Architecture: a layered modular monolith with events at the edges (ADR 0003, ADR
   - Fee rules are versioned rows built into Strategy objects; a new fee shape is one class.
 - **New fraud rule:** one Chain of Responsibility handler.
 - **Module boundaries:** modules see each other only through `api.py`, with no cross-module
-  foreign keys (ADR 0002). That keeps changes inside a module, at the cost of a few copied
-  columns.
+  foreign keys by default (the three exceptions owned by M4 are documented in ADR 0002). That
+  keeps changes inside a module, at the cost of a few copied columns.

@@ -53,9 +53,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Deploy the stack (tag images with the commit SHA)
         run: bash scripts/deploy.sh "${GITHUB_SHA}"
-      - name: Health check (poll /health every 5 s for up to 120 s)
+      - name: Health check (app and mock billers; poll every 5 s, up to 120 s)
         id: healthcheck
         run: bash scripts/healthcheck.sh
+      - name: Record the healthy deploy
+        run: bash scripts/record-deploy.sh "${GITHUB_SHA}"
       - name: Rollback to the previous commit on failure
-        if: failure() && steps.healthcheck.outcome == 'failure'
+        if: failure()
         run: bash scripts/rollback.sh

@@ -77,12 +77,15 @@ curl -s localhost:8000/wallets/me/transactions "${H[@]}"
 - Send `{"mode": "down"}` to `http://localhost:8101/_control` to make the biller unavailable.
 - Send `{"mode": "normal"}` to restore it. AquaCo and TopUpNet controls use ports 8102 and 8103.
 
-**Re-queries** of Unknown payments run in a worker:
+**Re-queries** of Unknown payments run in a worker: the Compose stack includes a `requery-worker`
+service, and it can also run by hand with
 `python -m paylink.modules.payment_processing.requery_worker`.
 
 **Staff** use the demo headers above: `PUT /admin/settings/{key}` changes a business rule for
-the next payment, `POST /admin/fee-rules` adds a fee version, and
-`POST /support/accounts/{id}/block` blocks an account.
+the next payment, `POST /admin/fee-rules` adds a fee version,
+`POST /support/accounts/{id}/block` blocks an account, and
+`GET /support/payments/{reference}` returns a payment (SUPPORT/ADMIN) with its state history,
+re-queries, biller callbacks and notification statuses (FR-20).
 
 Seeded services: ElectroCo `5e000000-0000-4000-8000-000000000001` (meter_number),
 AquaCo `...0002` (account_number `AQ` + digits), TopUpNet `...0003` (phone_number, amount you
@@ -102,9 +105,11 @@ python loadtest/pay_bills.py --rate 100 --seconds 60   # NFR-03, see docs/perfor
 - ADRs: `docs/adr/`.
 - Design patterns and where they are: `docs/patterns/README.md`.
 - Quality analysis: `docs/architecture/quality-analysis.md`.
+- Deployment: `docs/deployment.md`.
 - Deployment comparison: `docs/deployment/comparison.md`.
 - Pipeline, health check and rollback section: `docs/deployment/pipeline-and-rollback.md`.
 - ElectroCo v2 change: `docs/change-requests/electroco-v2.md`.
+- Demo video script: `docs/demo-script.md`.
 - AI use: `docs/prompt-log.md`.
 
 ## Develop locally
@@ -125,8 +130,8 @@ database. The test session runs `alembic upgrade heads` on it first.
 ```bash
 docker compose up -d db                                    # or any local PostgreSQL 16
 docker compose exec db createdb -U paylink paylink_test
-export TEST_DATABASE_URL=postgresql://paylink:paylink@localhost:5432/paylink_test
-# Windows (PowerShell): $env:TEST_DATABASE_URL="postgresql://paylink:paylink@localhost:5432/paylink_test"
+export TEST_DATABASE_URL=postgresql://paylink:paylink-local@localhost:5432/paylink_test
+# Windows (PowerShell): $env:TEST_DATABASE_URL="postgresql://paylink:paylink-local@localhost:5432/paylink_test"
 pytest -m integration
 ```
 
@@ -178,10 +183,10 @@ src/paylink/
                               payment_processing, biller_integration, fees_commissions,
                               notifications, fraud_checks, reconciliation)
 tests/                        unit and integration tests
-scripts/                      deploy.sh (local deploy + health) and rollback.sh (previous images)
+scripts/                      deploy.sh, healthcheck.sh, record-deploy.sh and rollback.sh
 mock_billers/                 three protocol-faithful mock billers
 Dockerfile                    FastAPI app image
-Dockerfile.worker             Notifications/Reconciliation worker image
+Dockerfile.worker             worker image (notifications, reconciliation, re-query)
 docker-compose.yml            app, PostgreSQL 16, RabbitMQ, workers and mock billers
 ```
 

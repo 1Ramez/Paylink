@@ -10,4 +10,4 @@
 | Chain of Responsibility | `modules/fraud_checks/application/` | independent fraud rules, one handler each | [chain-of-responsibility.md](chain-of-responsibility.md) |
 | Strategy | `modules/fees_commissions/domain/` | fixed, percentage and tiered fees as data | [strategy.md](strategy.md) |
 | Observer | `events/`, `modules/notifications/` | notifications react to payment events (Member 4) | [observer.md](observer.md) |
-| Template Method | `modules/reconciliation/` | one reconciliation algorithm, per-biller file parsing (Member 4) | Member 4's note |
+| Template Method | `modules/reconciliation/` | one reconciliation algorithm, per-biller file parsing (Member 4) | [template-method.md](template-method.md) |

@@ -10,6 +10,7 @@ from paylink.modules.payment_processing.application.pay_bill import DuplicatePay
 from paylink.modules.payment_processing.domain.payment import Payment
 from paylink.modules.payment_processing.infrastructure.ids import uuid7
 from paylink.modules.payment_processing.infrastructure.models import (
+    PaymentRequeryRow,
     PaymentRow,
     PaymentStateHistoryRow,
 )
@@ -48,6 +49,21 @@ class SqlPaymentRepository:
     def get(self, payment_id: UUID) -> Payment | None:
         row = self.session.get(PaymentRow, payment_id)
         return None if row is None else self._payment_of(row)
+
+    def by_reference(self, reference: str) -> Payment | None:
+        """The payment with this reference (read-only lookup for support search, FR-20)."""
+        row = self.session.execute(
+            select(PaymentRow).where(PaymentRow.reference == reference)
+        ).scalar_one_or_none()
+        return None if row is None else self._payment_of(row)
+
+    def requeries_for(self, payment_id: UUID) -> list[PaymentRequeryRow]:
+        """Re-query commands of a payment, oldest attempt first (support history, FR-20)."""
+        return list(self.session.execute(
+            select(PaymentRequeryRow)
+            .where(PaymentRequeryRow.payment_id == payment_id)
+            .order_by(PaymentRequeryRow.attempt)
+        ).scalars())
 
     def list_for(self, user_id: UUID, limit: int, offset: int) -> list[Payment]:
         """Payments the user paid or, as an agent, made; newest first."""

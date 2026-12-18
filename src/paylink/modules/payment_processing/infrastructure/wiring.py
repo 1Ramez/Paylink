@@ -20,10 +20,10 @@ def event_publisher() -> "EventBus":
     return create_event_bus()
 
 
-def results_dependencies(session: "Session") -> tuple:
+def results_dependencies(session: "Session", publisher: "EventBus | None" = None) -> tuple:
     """(payments, wallet, fees, publisher, clock) for ApplyBillerResult."""
     return (SqlPaymentRepository(session), wallet_for(session), fees_for(session),
-            event_publisher(), SystemClock())
+            publisher or event_publisher(), SystemClock())
 
 
 def pay_bill_for(factory, billers=None, publisher=None, clock=None):

@@ -28,7 +28,7 @@ services:
     volumes:
       - brokerdata:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -106,6 +106,35 @@ services:
       SETTLEMENTS_DIR: /data/settlements
     volumes:
       - settlements:/data/settlements:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+      mock-biller-electroco:
+        condition: service_healthy
+      mock-biller-aquaco:
+        condition: service_healthy
+      mock-biller-topupnet:
+        condition: service_healthy
+
+  requery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "paylink.modules.payment_processing.requery_worker"]
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink-local}@db:5432/${POSTGRES_DB:-paylink}"
+      EVENT_BUS: broker
+      BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER:-paylink}:${RABBITMQ_DEFAULT_PASS:-paylink-local}@broker:5672/%2F"
+      ELECTROCO_URL: http://mock-biller-electroco:9000
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-electroco-dev-secret}
+      AQUACO_URL: http://mock-biller-aquaco:9000
+      TOPUPNET_URL: http://mock-biller-topupnet:9000
+      TOPUPNET_CALLBACK_URL: http://app:8000/callbacks/topupnet
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-topupnet-dev-secret}
     depends_on:
       db:
         condition: service_healthy

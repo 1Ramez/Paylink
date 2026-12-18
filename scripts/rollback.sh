@@ -11,6 +11,7 @@ SERVICES=(
   app
   notifications-worker
   reconciliation-worker
+  requery-worker
   mock-biller-electroco
   mock-biller-aquaco
   mock-biller-topupnet
@@ -31,6 +32,9 @@ for service in "${SERVICES[@]}"; do
     echo "Rollback failed: image ${image}:${PREVIOUS_SHA} is not on this runner." >&2
     exit 1
   fi
+done
+for service in "${SERVICES[@]}"; do
+  image="${PROJECT}-${service}"
   docker tag "${image}:${PREVIOUS_SHA}" "${image}:latest"
 done
 
@@ -38,7 +42,7 @@ docker compose -p "${PROJECT}" up -d --no-build --force-recreate
 
 if bash "${SCRIPT_DIR}/healthcheck.sh"; then
   echo "${PREVIOUS_SHA}" > "${STATE_DIR}/current_sha"
-  rm -f "${STATE_DIR}/previous_sha"
+  rm -f "${STATE_DIR}/pending_sha"
   echo "Rollback to ${PREVIOUS_SHA} is healthy."
 else
   echo "Rollback failed: the stack is not healthy on ${PREVIOUS_SHA}." >&2
