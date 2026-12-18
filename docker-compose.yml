@@ -1,33 +1,203 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink-local}
       POSTGRES_DB: ${POSTGRES_DB:-paylink}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 10s
+
+  broker:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-paylink-local}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - brokerdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink}@db:5432/${POSTGRES_DB:-paylink}
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink-local}@db:5432/${POSTGRES_DB:-paylink}"
+      EVENT_BUS: broker
+      BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER:-paylink}:${RABBITMQ_DEFAULT_PASS:-paylink-local}@broker:5672/%2F"
+      SETTLEMENTS_DIR: /data/settlements
+      ELECTROCO_URL: http://mock-biller-electroco:9000
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-electroco-dev-secret}
+      AQUACO_URL: http://mock-biller-aquaco:9000
+      TOPUPNET_URL: http://mock-biller-topupnet:9000
+      TOPUPNET_CALLBACK_URL: http://app:8000/callbacks/topupnet
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-topupnet-dev-secret}
     ports:
       - "8000:8000"
+    volumes:
+      - settlements:/data/settlements:ro
     depends_on:
       db:
         condition: service_healthy
+      broker:
+        condition: service_healthy
+      mock-biller-electroco:
+        condition: service_healthy
+      mock-biller-aquaco:
+        condition: service_healthy
+      mock-biller-topupnet:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
       interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+
+  notifications-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "paylink.workers.notifications"]
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink-local}@db:5432/${POSTGRES_DB:-paylink}"
+      EVENT_BUS: broker
+      BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER:-paylink}:${RABBITMQ_DEFAULT_PASS:-paylink-local}@broker:5672/%2F"
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+
+  reconciliation-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "paylink.workers.reconciliation"]
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink-local}@db:5432/${POSTGRES_DB:-paylink}"
+      EVENT_BUS: broker
+      BROKER_URL: "amqp://${RABBITMQ_DEFAULT_USER:-paylink}:${RABBITMQ_DEFAULT_PASS:-paylink-local}@broker:5672/%2F"
+      SETTLEMENTS_DIR: /data/settlements
+    volumes:
+      - settlements:/data/settlements:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+      mock-biller-electroco:
+        condition: service_healthy
+      mock-biller-aquaco:
+        condition: service_healthy
+      mock-biller-topupnet:
+        condition: service_healthy
+
+  mock-biller-electroco:
+    build:
+      context: .
+      dockerfile: mock_billers/Dockerfile
+    environment:
+      BILLER_APP: mock_billers.electroco:app
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-electroco-dev-secret}
+      ELECTROCO_LATENCY_MS: ${ELECTROCO_LATENCY_MS:-0}
+      SETTLEMENTS_DIR: /data/settlements
+    ports:
+      - "127.0.0.1:8101:9000"
+    volumes:
+      - settlements:/data/settlements
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)",
+        ]
+      interval: 5s
       timeout: 3s
-      retries: 5
-      start_period: 20s             # migrations run before uvicorn starts
+      retries: 6
+      start_period: 5s
+
+  mock-biller-aquaco:
+    build:
+      context: .
+      dockerfile: mock_billers/Dockerfile
+    environment:
+      BILLER_APP: mock_billers.aquaco:app
+      AQUACO_LATENCY_MS: ${AQUACO_LATENCY_MS:-2000-4000}
+      SETTLEMENTS_DIR: /data/settlements
+    ports:
+      - "127.0.0.1:8102:9000"
+    volumes:
+      - settlements:/data/settlements
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  mock-biller-topupnet:
+    build:
+      context: .
+      dockerfile: mock_billers/Dockerfile
+    environment:
+      BILLER_APP: mock_billers.topupnet:app
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-topupnet-dev-secret}
+      TOPUPNET_CALLBACK_DELAY_S: ${TOPUPNET_CALLBACK_DELAY_S:-10}
+      SETTLEMENTS_DIR: /data/settlements
+    ports:
+      - "127.0.0.1:8103:9000"
+    volumes:
+      - settlements:/data/settlements
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
 
 volumes:
   pgdata:
+  brokerdata:
+  settlements:

@@ -1,6 +1,6 @@
 from sqlalchemy import DateTime, Text, Uuid
 
-from paylink.modules.notifications.infrastructure.models import Base
+from paylink.modules.notifications.infrastructure.models import Base, Notification
 
 
 def _table(name: str):
@@ -40,8 +40,37 @@ def test_notification_columns_and_types():
 def test_notification_points_at_payment_and_is_unique_per_channel_and_event():
     table = _table("notification")
 
-    assert {fk.target_fullname for fk in table.c.payment_id.foreign_keys} == {"payment.id"}
+    # payment is another module's table (ADR 0002): the ORM column is a plain UUID, and the
+    # database foreign key lives in the migration.
+    assert not table.c.payment_id.foreign_keys
     assert frozenset({"payment_id", "channel", "event_type"}) in _unique_column_sets(table)
+
+
+def test_notification_model_works_without_the_payment_table_registered():
+    """The notifications worker flushes notifications on its own, so its metadata must not
+    depend on payment_processing's Base (each module has its own DeclarativeBase)."""
+    from uuid import uuid4
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    engine = create_engine("sqlite://")
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as session:
+            session.add(
+                Notification(
+                    id=uuid4(),
+                    payment_id=uuid4(),
+                    channel="SMS",
+                    event_type="PAYMENT_COMPLETED",
+                    template_code="payment_completed",
+                    body="sent",
+                )
+            )
+            session.flush()
+    finally:
+        engine.dispose()
 
 
 def test_notification_value_rules_are_checked():

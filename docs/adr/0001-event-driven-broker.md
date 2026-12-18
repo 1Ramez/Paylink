@@ -1,6 +1,6 @@
 # ADR 0001: Broker for Notifications and Reconciliation
 
-- **Status:** Proposed
+- **Status:** Accepted (verified in the Compose stack on 2026-12-17)
 - **Date:** 2026-12-16
 
 ## Context
@@ -34,5 +34,7 @@ publish-failure behavior without making a completed payment depend on consumer a
 
 Reconsider Redis Streams if Redis is already a supported team service and the team accepts implementing its retry and
 DLQ policy. Keep only the in-process bus if the deployment no longer needs independent consumers or durable delivery.
-The repository now includes Pika and broker settings, but live RabbitMQ integration, Python 3.12 deployment, and
-Compose persistence and health checks still need verification.
+The repository now includes Pika and broker settings, and `docker compose up --build` runs RabbitMQ (3.13),
+the app and both workers with health checks and persistent volumes. The broker path was verified end to end on
+2026-12-17: a payment event crossed RabbitMQ to the Notifications worker (SMS and PUSH `SENT`) and the
+Reconciliation worker consumed `SettlementFileReceived`. The in-process bus remains the default for tests.
